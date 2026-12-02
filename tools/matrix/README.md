@@ -122,5 +122,5 @@ The bot emulates the cases Wurst doesn't cover, or covers only coarsely:
 | timer-slight | ticks 1% fast, under the tick-rate check | `noisy`: edges drift 0.5 ms a tick |
 | blink | holds all its packets for 500 ms every 10 s | the gap resets the estimates, then `warming-up` |
 | extra-tick-ends | an extra tick-end on 5% of ticks | labels shift; `noisy` |
-| pong-delay | answers every ping 100 ms late | edges look 2 ticks early, so the plugin logs a hit when the client sees vanilla's timing. No gain over vanilla, but a wrong "hit" in the log |
+| pong-delay | answers every ping 100 ms late | edges look 2 ticks early and readiness 2 ticks late, so the plugin aims 2 ticks later and logs every hold as early. The client sees the glide-off about a tick later than vanilla, never earlier (2026-12-02 run: 4–5 ticks against vanilla's 3–4) |
 | ground-spoof | claims onGround on 5% of airborne ticks | each fake landing ends the glide, as vanilla does |

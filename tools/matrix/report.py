@@ -78,7 +78,7 @@ def analyze(mode_dir):
     early = sum(1 for e, r in held_pairs if r["delta"] < e["target"] - e["landing"])
     late = sum(1 for e, r in held_pairs if r["delta"] > e["target"] - e["landing"])
     # Without tick-ends the plugin has no tick labels, so its count means nothing to compare.
-    unlabeled = ("no-tick-end", "tick-end-stale")
+    unlabeled = ("no-tick-end", "tick-end-stale", "old-client")
     disagree = sum(1 for e, r in pairs if "delta" in r and "seen_after_landing" in e
                    and e.get("reason") not in unlabeled and e["seen_after_landing"] != r["delta"])
     label_offsets = collections.Counter(r["landing"] - e["landing"] for e, r in pairs)
