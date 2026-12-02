@@ -12,11 +12,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.chat.Component;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Test-only. Reads {@code driver.json} in the game directory (written by tools/matrix/run.py) and:
@@ -27,7 +25,9 @@ import net.minecraft.network.chat.Component;
  *       after each landing, and redeploys as soon as the glide-off has arrived;
  *   <li>writes one JSON line per landing to {@code truth}: the landing tick, the first tick that
  *       saw the glide-off and their difference, or {@code kept} if the next landing came first;
- *   <li>applies {@code fps} (0 for unlimited) and {@code inactivity} ("afk" or "minimized").
+ *   <li>applies {@code fps} (0 for unlimited) and {@code inactivity} ("afk" or "minimized");
+ *   <li>sends each line of {@code chat}, one a second from 3 s after joining: commands for other
+ *       client mods that read them from chat.
  * </ul>
  *
  * <p>Ticks are counted from joining. A landing is the tick at whose end the player is on the
@@ -43,6 +43,9 @@ public final class Driver implements ClientModInitializer {
     private Path truth;
     private boolean bounce;
     private float pitch = 10;
+    private List<String> chat = List.of();
+    private long joinedAt = -1;
+    private int chatSent;
     private long lastAttempt;
 
     private LocalPlayer player;
@@ -70,15 +73,15 @@ public final class Driver implements ClientModInitializer {
             truth = c.has("truth") ? Path.of(c.get("truth").getAsString()) : null;
             bounce = c.has("bounce") && c.get("bounce").getAsBoolean();
             if (c.has("pitch")) pitch = c.get("pitch").getAsFloat();
+            List<String> newChat = new ArrayList<>();
+            if (c.has("chat")) c.get("chat").getAsJsonArray().forEach(x -> newChat.add(x.getAsString()));
+            chat = newChat;
             int fps = c.has("fps") ? c.get("fps").getAsInt() : 0;
             mc.options.framerateLimit().set(fps <= 0 ? 260 : fps);
             mc.options.enableVsync().set(false);
             mc.options.pauseOnLostFocus = false;
             String inactivity = c.has("inactivity") ? c.get("inactivity").getAsString() : "minimized";
             mc.options.inactivityFpsLimit().set("afk".equals(inactivity) ? InactivityFpsLimit.AFK : InactivityFpsLimit.MINIMIZED);
-            if (newServer != null && !newServer.equals(server) && mc.level != null) {
-                mc.disconnectFromWorld(Component.literal("test driver: switching server"));
-            }
             server = newServer;
             System.out.println("[driver] control: server " + server + ", bounce " + bounce + ", fps " + fps + ", truth " + truth);
         } catch (IOException | RuntimeException e) {
@@ -90,11 +93,10 @@ public final class Driver implements ClientModInitializer {
         if (mc.level == null || mc.player == null) {
             if (tick % 20 == 0) readControl(mc);
             tick++;
-            if (server != null && !(mc.gui.screen() instanceof ConnectScreen)
+            if (server != null && !(Compat.screen(mc) instanceof ConnectScreen)
                     && System.currentTimeMillis() - lastAttempt > 5000) {
                 lastAttempt = System.currentTimeMillis();
-                ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(server),
-                        new ServerData("test", server, ServerData.Type.OTHER), false, null);
+                Compat.connect(mc, server);
             }
             return;
         }
@@ -104,9 +106,18 @@ public final class Driver implements ClientModInitializer {
             if (waitingFor >= 0) write("{\"t\":%d,\"bot\":\"%s\",\"landing\":%d,\"dropped\":true}", waitingSince, p.getName().getString(), waitingFor);
             if (player == null || mc.level != player.level()) tick = 0;
             player = p;
+            joinedAt = System.currentTimeMillis();
+            chatSent = 0;
             waitingFor = -1;
             glidingAtEnd = p.isFallFlying();
             groundAtEnd = p.onGround();
+        }
+        // Chat lines from the control file, one a second from 3 s after joining: commands for
+        // other client mods (a cheat client's own commands, which it reads from chat).
+        if (chatSent < chat.size() && joinedAt > 0 && System.currentTimeMillis() - joinedAt > 3000 + 1000L * chatSent) {
+            String line = chat.get(chatSent++);
+            System.out.println("[driver] chat: " + line);
+            Compat.chat(mc, line);
         }
         boolean gliding = p.isFallFlying();
         if (glidingAtEnd && !gliding && waitingFor >= 0) {

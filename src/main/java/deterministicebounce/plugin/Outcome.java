@@ -20,6 +20,11 @@ final class Outcome {
     long releasedNanos;
     /** First client tick that saw it, -1 until the bracketing pong is back. */
     long seen = -1;
+    /** Diagnostics: the edge bracket, the delay policy's lateness quantile, and this glide-off's own
+     * lateness (produced minus the landing tick's edge), all in nanoseconds; Long.MIN_VALUE if unknown. */
+    long bracket = Long.MIN_VALUE;
+    long lateness = Long.MIN_VALUE;
+    long readyAfterEdge = Long.MIN_VALUE;
     /** Set if a hold was abandoned. */
     String dropped;
 
@@ -68,6 +73,9 @@ final class Outcome {
         if (dropped != null) str(b, "dropped", dropped);
         num(b, "noise_ms", noise == Long.MAX_VALUE ? -1 : Ticks.ms(noise));
         field(b, "probes", probes);
+        if (bracket != Long.MIN_VALUE && bracket != Long.MAX_VALUE) num(b, "bracket_ms", Ticks.ms(bracket));
+        if (lateness != Long.MIN_VALUE) num(b, "lateness98_ms", Ticks.ms(lateness));
+        if (readyAfterEdge != Long.MIN_VALUE) num(b, "ready_after_edge_ms", Ticks.ms(readyAfterEdge));
         b.setLength(b.length() - 1);
         return b.append('}').toString();
     }

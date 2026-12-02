@@ -1,14 +1,22 @@
 // A test-only client mod for tools/matrix: it bounces on its own and logs, for every landing, the
-// first client tick that saw the glide-off. ./gradlew runClient starts a game with it; the game
-// directory is run/, and run/mods/ is where tools/matrix puts the other mods a case calls for.
+// first client tick that saw the glide-off. This build is for Minecraft 26.x, which isn't
+// obfuscated: ./gradlew build -Pmc=26.3 -PfabricApi=<version>. legacy/ builds the same source for
+// 1.21.x. tools/matrix/fetch.py builds every version it tests.
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
+def mc = project.findProperty("mc") ?: project.minecraft_version
+def fabricApi = project.findProperty("fabricApi") ?: project.fabric_api_version
+version = "${project.version}+${mc}"
+layout.buildDirectory = file("build/${mc}")
+
+sourceSets.main.java.srcDir "src/compat26/java"
+
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	minecraft "com.mojang:minecraft:${mc}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabricApi}"
 }
 
 loom {
@@ -22,8 +30,9 @@ loom {
 processResources {
 	def version = project.version
 	inputs.property "version", version
+	inputs.property "mc", mc
 	filesMatching("fabric.mod.json") {
-		expand "version": version
+		expand "version": version, "mc": mc
 	}
 }
 

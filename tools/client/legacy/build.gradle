@@ -1,0 +1,37 @@
+// The driver (../src) for obfuscated Minecraft 1.21.x, with Mojang's mappings and remapping to
+// intermediary names: ./gradlew build -Pmc=1.21.4 -PfabricApi=<version>.
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+}
+
+def mc = project.property("mc")
+version = "${project.version}+${mc}"
+layout.buildDirectory = file("build/${mc}")
+
+sourceSets.main.java.srcDirs = ["../src/main/java", "../src/compat121/java"]
+sourceSets.main.resources.srcDirs = ["../src/main/resources"]
+
+dependencies {
+	minecraft "com.mojang:minecraft:${mc}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.property("fabricApi")}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	inputs.property "mc", mc
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "mc": mc
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}

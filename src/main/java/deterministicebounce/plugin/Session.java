@@ -80,6 +80,8 @@ final class Session {
     volatile long pubLabel;
     volatile long pubIrregular;
     volatile int pubMinDelay = -1;
+    /** Readiness quantile minus the edge, as last measured; Long.MIN_VALUE if none. */
+    volatile long pubLateness = Long.MIN_VALUE;
     volatile int preferredDelay;
     volatile boolean closed;
     final Stats stats = new Stats();
@@ -331,6 +333,9 @@ final class Session {
                 delay,
                 now);
         Outcome o = new Outcome(now, mode, d, fromLanding ? landing : -1, delay, edge.noise(), edge.count());
+        o.bracket = edge.bracket();
+        o.lateness = pubLateness;
+        if (fromLanding && edge.count() > 0) o.readyAfterEdge = now - (edge.edge() + deterministicebounce.core.Ticks.TICK * landing);
 
         if (d.hold() && mode == Mode.HOLD) {
             flagsData.setValue((byte) (flags | GLIDE));
@@ -396,7 +401,9 @@ final class Session {
         }
         previousTickStart = tickStart;
         if (tickNumber % 20 == 0 && pubProbes >= s.minProbes() && readiness.count() >= 40) {
-            int min = Planner.minDelay(s, readiness.lateness(pubEdge, s.readinessQuantile()));
+            long lateness = readiness.lateness(pubEdge, s.readinessQuantile());
+            pubLateness = lateness;
+            int min = Planner.minDelay(s, lateness);
             pubMinDelay = policy.update(min, tickEnd);
         }
     }

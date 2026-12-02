@@ -11,3 +11,8 @@ tools/client/run/
 tools/client/.gradle/
 tools/client/build/
 node_modules/
+tools/matrix/server-*/
+tools/matrix/velocity-*/
+__pycache__/
+tools/client/legacy/build/
+tools/client/legacy/.gradle/
