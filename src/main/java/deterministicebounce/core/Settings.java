@@ -10,6 +10,7 @@ public record Settings(
         int minProbes,
         double missQuantile,
         long maxNoise,
+        long maxBracket,
         long margin,
         double noiseMargin,
         long lateSlack,
@@ -34,6 +35,7 @@ public record Settings(
                 24, // probes needed before holding
                 0.05, // missed-side quantile for noise
                 30 * Ticks.MS, // noisier than this and we don't hold
+                15 * Ticks.MS, // edge known less precisely than this and we don't hold
                 2 * Ticks.MS, // release at least this long after the edge
                 0.5, // plus this fraction of the measured noise
                 20 * Ticks.MS, // a release must leave this long before the next edge

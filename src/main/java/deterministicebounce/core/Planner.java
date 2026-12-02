@@ -22,14 +22,15 @@ public final class Planner {
      * @param streamProblem from {@link TickStream#problem}, null if fine
      * @param probes observations in the edge window
      * @param edge {@link EdgeEstimator#edge()}
+     * @param bracket {@link EdgeEstimator#bracket()}
      * @param noise {@link EdgeEstimator#noise()}
      * @param landingLabel label of the landing that caused this glide-off, or -1 if it wasn't a landing
      * @param currentLabel the stream's current label
      * @param delay ticks from landing to the first tick that sees the glide-off, or -1 if unknown
      * @param nowNanos when the server produced the glide-off
      *
-     * <p>A hold releases at the earliest moment the target tick's predecessor can't see the packet,
-     * which leaves the most room for slow delivery. If the server is ready only after that, it
+     * <p>A hold releases at the earliest moment the target tick's predecessor surely can't see the
+     * packet: the top of the bracket, plus a margin. That leaves the most room for slow delivery. If the server is ready only after that, it
      * releases at once, as long as {@code lateSlack} remains before the target's own edge.
      */
     public static Decision plan(
@@ -37,6 +38,7 @@ public final class Planner {
             String streamProblem,
             int probes,
             long edge,
+            long bracket,
             long noise,
             long landingLabel,
             long currentLabel,
@@ -46,10 +48,11 @@ public final class Planner {
         if (streamProblem != null) return Decision.pass(streamProblem);
         if (probes < s.minProbes()) return Decision.pass("warming-up");
         if (noise > s.maxNoise()) return Decision.pass("noisy");
+        if (bracket > s.maxBracket()) return Decision.pass("uncertain");
         if (delay < 0) return Decision.pass("no-delay");
         if (delay > s.maxDelay()) return Decision.pass("too-slow");
         long target = landingLabel + delay;
-        long earliest = edge + Ticks.TICK * (target - 1) + margin(s, noise);
+        long earliest = edge + bracket + Ticks.TICK * (target - 1) + margin(s, noise);
         long latest = edge + Ticks.TICK * target - s.lateSlack();
         long release = Math.max(earliest, nowNanos);
         if (release > latest) return Decision.pass("late", target, release);
@@ -58,8 +61,8 @@ public final class Planner {
     }
 
     /**
-     * How long after the estimated edge to release. The edge is a maximum over probes, so it sits a
-     * little before the true edge, by up to the client's frame time; noise measures that spread.
+     * How long after the top of the bracket to release: a little, plus some of the noise, since a
+     * missed value can be a slow delivery rather than a true miss.
      */
     public static long margin(Settings s, long noise) {
         return s.margin() + (long) (s.noiseMargin() * noise);

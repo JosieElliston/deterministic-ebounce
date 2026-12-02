@@ -140,7 +140,8 @@ This is the contract that the tests and the logs check.
    the server tick that handled the landing.
 7. **Otherwise, vanilla.** When the plugin can't promise the target tick, it sends the glide-off
    exactly when vanilla would, and logs why: an old client, a mod sending extra moves, warming up, a
-   noisy connection, or a server that was ready too late. `/ebounce` shows the current reason.
+   noisy connection, a client or server not ticking every 50 ms, or a server that was ready too
+   late. `/ebounce` shows the current reason.
 8. **Interruptions.** A teleport releases a held glide-off immediately after the teleport. A respawn
    or a return to the configuration phase drops the hold.
 9. **Cost.** About 5 small pings a second per player. Each probe and each release flushes the
@@ -235,9 +236,10 @@ python3 docs/vanilla_rates.py                     # the vanilla base-rate table
 python3 docs/figures.py                           # redraws docs/*.svg
 ```
 
-To run the bot against a local server, see the header of [tools/bot.js](tools/bot.js). It needs
-`minecraft-protocol` from npm and a server with `online-mode=false`, `allow-flight=true` and a flat
-world.
+[tools/matrix](tools/matrix/README.md) runs the plugin against a local server under many
+conditions, with scripted clients and the real game client: network, frame rates, server load,
+`/tick`, teleports and deaths, client versions through Via, Velocity, Grim, client mods. It checks
+every held glide-off against the client's own count.
 
 ## Prior work
 

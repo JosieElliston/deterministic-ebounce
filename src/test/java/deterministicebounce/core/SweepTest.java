@@ -19,7 +19,7 @@ class SweepTest {
             for (long slack : new long[] {10 * MS, 20 * MS}) {
                 Settings d = Settings.defaults();
                 Settings s = new Settings(d.probesPerSecond(), d.targetedFraction(), d.targetedEarly(), d.targetedLate(),
-                        d.window(), d.minProbes(), d.missQuantile(), d.maxNoise(), d.margin(), nm, slack, d.gap(),
+                        d.window(), d.minProbes(), d.missQuantile(), d.maxNoise(), d.maxBracket(), d.margin(), nm, slack, d.gap(),
                         d.staleTickEnd(), d.irregularCooldown(), d.readinessSamples(), d.readinessQuantile(),
                         d.delayFallAfter(), d.floorDelay(), d.maxDelay(), d.maxHold(), d.landingMaxAge());
                 for (Simulation.Scenario sc : scs) {

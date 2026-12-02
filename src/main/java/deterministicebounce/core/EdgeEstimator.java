@@ -22,6 +22,11 @@ import java.util.Arrays;
  * that missed. With no noise every such value exceeds every edge value. Slow delivery and late
  * client frames make the two overlap; {@link #noise()} is the size of that overlap, measured at a
  * low quantile of the missed side so that a rare spike doesn't condemn a connection.
+ *
+ * <p>The edge only bounds {@code e} from below. The {@link #bracket() bracket} bounds it from above:
+ * the gap from the edge up to the lowest missed value above it. A packet sent at the top of the
+ * bracket missed a tick, so it is never too early; until probes have closed the gap, it can be
+ * several milliseconds wide (a client frame, early in a session).
  */
 public final class EdgeEstimator {
     private final long windowNanos;
@@ -31,6 +36,7 @@ public final class EdgeEstimator {
     private boolean dirty = true;
     private long edge;
     private long noise;
+    private long bracket;
 
     public EdgeEstimator(long windowNanos, double missQuantile) {
         this.windowNanos = windowNanos;
@@ -73,6 +79,12 @@ public final class EdgeEstimator {
         return noise;
     }
 
+    /** How far above {@link #edge()} the true edge can be: up to the lowest missed value above it. */
+    public long bracket() {
+        recompute();
+        return bracket;
+    }
+
     /** Latest send time, from the observations, that tick {@code label} can see. */
     public long latestVisibleSend(long label) {
         return edge() + Ticks.TICK * label;
@@ -85,6 +97,7 @@ public final class EdgeEstimator {
         if (n == 0) {
             edge = 0;
             noise = Long.MAX_VALUE;
+            bracket = Long.MAX_VALUE;
             return;
         }
         long max = Long.MIN_VALUE;
@@ -99,5 +112,14 @@ public final class EdgeEstimator {
         long missedLow = missed[(int) Math.floor(missQuantile * (n - 1))];
         edge = max;
         noise = Math.max(0, max - missedLow);
+        // The max probe's own missed value is max + TICK, so the bracket is at most a tick.
+        long upper = max + Ticks.TICK;
+        for (long m : missed) {
+            if (m >= max) {
+                upper = m;
+                break;
+            }
+        }
+        bracket = upper - max;
     }
 }

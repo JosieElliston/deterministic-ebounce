@@ -54,6 +54,9 @@ first tick that saw it. Delivery can be slower than fastest but never faster, so
   missed value exceeds every made value. Slow deliveries and late frames make them overlap, and the
   size of the overlap is **the noise**. It is measured at a low quantile of the missed side, so that
   one spike doesn't condemn a connection.
+- the lowest missed value above the edge estimate bounds `e` from above. The gap between the two is
+  **the bracket**: the true edge lies somewhere inside it. Early in a session, or with few probes
+  near the edge, it can be a client frame wide or more.
 
 None of this needs the one-way latency. The probes measure, in server time, exactly the thing being
 controlled: which tick sees a packet sent at a given moment.
@@ -72,12 +75,16 @@ When the server sends the glide-off for a landing at tick `L`, the plugin picks 
 2. at the release time, sends a flags packet with the bit cleared, then a ping to learn which tick
    saw it.
 
-The release is at `max(ready, edge + 50·(T−1) + margin)`: the earliest moment tick `T−1` can't see
-it, or when the server is ready if that's later. Releasing at the earliest moment leaves the most
-room for slow delivery, almost the whole 50 ms minus the noise. The margin is 2 ms plus half the
-noise, because the edge estimate trails the true edge by up to a client frame. If the server is
-ready only within `late-slack` (20 ms) of tick `T`'s own edge, the hold counts as late and the
-packet goes now.
+The release is at `max(ready, edge + bracket + 50·(T−1) + margin)`: the earliest moment tick `T−1`
+surely can't see it, or when the server is ready if that's later. Releasing at the earliest moment
+leaves the most room for slow delivery, almost the whole 50 ms minus the bracket and the noise. The
+top of the bracket is a send time that missed tick `T−1`; the margin, 2 ms plus half the noise,
+covers a missed value that was really a slow delivery. If the server is ready only within
+`late-slack` (20 ms) of tick `T`'s own edge, the hold counts as late and the packet goes now.
+
+Until 2026-12-02 the release was at `edge + margin`, from the bottom of the bracket. In the simulator
+the bracket stayed under a millisecond and that never mattered, but with a real game client one hold
+in 47 came a tick early, 2 seconds after warming up (2026-12-02 01:43 EST).
 
 A teleport releases the held glide-off right after itself. A respawn drops it, since the new entity
 starts with fresh flags.
@@ -117,9 +124,11 @@ vanilla behavior:
 |---|---|
 | `not-landing` | the glide ended for another reason (levitation, elytra broke, ...) |
 | `no-tick-end`, `tick-end-stale` | the client sends no tick-ends: before 1.21.2 without ViaBackwards, or a stall |
+| `tick-rate`, `server-tick-rate` | the client's ticks over the last 20 s average more than 2% off 50 ms (a timer mod), or the server's tick rate isn't 20 or it's frozen or sprinting (`/tick`) |
 | `irregular-stream` | for 10 s after a tick with two moves, which vanilla never sends but some mods do |
 | `warming-up` | fewer than 24 probes in the window (about 5 s after joining) |
 | `noisy` | noise above 30 ms: a jittery connection, a low or uneven frame rate, frame hitches |
+| `uncertain` | the bracket is wider than 15 ms: not enough probes near the edge yet |
 | `no-delay`, `too-slow` | no readiness data yet, or the delay would exceed 12 ticks |
 | `late` | the server was ready too close to the target (server lag, a slow path) |
 

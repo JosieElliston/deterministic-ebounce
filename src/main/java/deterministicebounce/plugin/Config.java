@@ -17,6 +17,7 @@ public record Config(Mode mode, boolean endGlideOnLanding, boolean logEvents, Se
                 c.getInt("edge.min-probes", d.minProbes()),
                 c.getDouble("edge.miss-quantile", d.missQuantile()),
                 ms(c, "edge.max-noise-ms", d.maxNoise()),
+                ms(c, "edge.max-bracket-ms", d.maxBracket()),
                 ms(c, "release.margin-ms", d.margin()),
                 c.getDouble("release.noise-margin", d.noiseMargin()),
                 ms(c, "release.late-slack-ms", d.lateSlack()),

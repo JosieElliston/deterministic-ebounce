@@ -252,7 +252,7 @@ final class Simulation {
             vanilla.merge((int) (vanillaSeen - land), 1, Integer::sum);
 
             Planner.Decision dec = Planner.plan(
-                    st, null, est.count(), est.edge(), est.noise(), land, land + 2, d, produced);
+                    st, null, est.count(), est.edge(), est.bracket(), est.noise(), land, land + 2, d, produced);
             if (est.count() > 0) {
                 noiseSum += Ticks.ms(est.noise());
                 noiseN++;

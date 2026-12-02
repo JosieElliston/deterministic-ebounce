@@ -233,9 +233,15 @@ final class Session {
         pubProbes = edge.count();
         pubEdge = edge.edge();
         pubNoise = edge.noise();
-        pubProblem = stream.problem(now, settings().staleTickEnd());
+        pubProblem = problem(now);
         pubLabel = stream.label();
         pubIrregular = stream.irregularCount();
+    }
+
+    /** Null when nothing stops a hold, else why. */
+    private String problem(long now) {
+        String server = plugin.serverProblem;
+        return server != null ? server : stream.problem(now, settings().staleTickEnd());
     }
 
     int effectiveDelay() {
@@ -315,9 +321,10 @@ final class Session {
         edge.expire(now);
         Planner.Decision d = Planner.plan(
                 s,
-                stream.problem(now, s.staleTickEnd()),
+                problem(now),
                 edge.count(),
                 edge.edge(),
+                edge.bracket(),
                 edge.noise(),
                 fromLanding ? landing : -1,
                 stream.label(),
@@ -334,9 +341,10 @@ final class Session {
             channel.eventLoop().schedule(() -> release(gen, "planned"), wait, TimeUnit.NANOSECONDS);
         } else {
             clientGlide = false;
-            // Find out which tick saw it: a ping written right behind it reaches the client in the
-            // same flush, so the same frame drains both.
-            e.getTasksAfterSend().add(() -> sendPing(o, false));
+            // Find out which tick saw it: a ping written just ahead of it goes out in the same
+            // flush, so the same frame drains both. (Not after it: tasks after send run once the
+            // packet is flushed, so a ping written then waits for the next flush, a tick later.)
+            sendPing(o, false);
         }
     }
 

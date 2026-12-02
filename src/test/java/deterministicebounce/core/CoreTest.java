@@ -73,12 +73,12 @@ class CoreTest {
         Settings s = Settings.defaults();
         long edge = 0;
         // Landing at tick 100, delay 4: target 104. Ready early, so release just after tick 103's edge.
-        Planner.Decision d = Planner.plan(s, null, 100, edge, 0, 100, 101, 4, 50 * 100 * MS);
+        Planner.Decision d = Planner.plan(s, null, 100, edge, 0, 0, 100, 101, 4, 50 * 100 * MS);
         assertTrue(d.hold());
         assertEquals(104, d.target());
         assertEquals(edge + 103 * Ticks.TICK + s.margin(), d.releaseNanos());
         // Ready too close to tick 104's edge: late.
-        Planner.Decision late = Planner.plan(s, null, 100, edge, 0, 100, 101, 4, 104 * Ticks.TICK - 10 * MS);
+        Planner.Decision late = Planner.plan(s, null, 100, edge, 0, 0, 100, 101, 4, 104 * Ticks.TICK - 10 * MS);
         assertEquals("late", late.reason());
     }
 

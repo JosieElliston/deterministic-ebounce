@@ -24,6 +24,8 @@ edge:
   miss-quantile: 0.05
   # Noisier than this, and glide-offs pass through.
   max-noise-ms: 30
+  # Don't hold while the edge is known less precisely than this (see docs/theory.md).
+  max-bracket-ms: 15
 
 release:
   # Release this long after the estimated edge of the tick before the target...

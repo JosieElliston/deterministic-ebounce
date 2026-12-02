@@ -11,7 +11,8 @@ package deterministicebounce.core;
  * <p>The stream is checked, not trusted. A vanilla client sends at most one move per tick, plus one
  * from outside any tick right after confirming a teleport. More than that is marked irregular, and
  * the plugin stops relying on the stream for a while. Some client mods do this; Grim's wiki lists
- * Shoulder Surfing Reloaded as tripping the same check.
+ * Shoulder Surfing Reloaded as tripping the same check. A client whose ticks aren't 50 ms long (a
+ * timer mod, or a server tick rate other than 20) is marked too, since every estimate assumes it.
  */
 public final class TickStream {
     public enum Move {
@@ -34,6 +35,13 @@ public final class TickStream {
     private long lastIrregularNanos = Long.MIN_VALUE;
     private long irregularCount;
     private long lastLandingLabel = -1;
+    /** Recent tick-end times, for checking that the client ticks every 50 ms. */
+    private final long[] tickEnds = new long[RATE_WINDOW];
+    private int tickEndCount;
+    private boolean rateOff;
+    private static final int RATE_WINDOW = 400;
+    /** How far the measured tick length may stray from 50 ms. */
+    private static final double RATE_TOLERANCE = 0.02;
 
     public TickStream(long gapNanos, long irregularCooldownNanos) {
         this.gapNanos = gapNanos;
@@ -52,6 +60,17 @@ public final class TickStream {
      */
     public boolean onTickEnd(long nowNanos) {
         boolean gap = lastTickEndNanos != Long.MIN_VALUE && nowNanos - lastTickEndNanos > gapNanos;
+        if (gap) tickEndCount = 0;
+        tickEnds[tickEndCount++ % RATE_WINDOW] = nowNanos;
+        if (tickEndCount >= RATE_WINDOW) {
+            // Oldest to newest over the last 400 tick-ends (20 s): a hitch only moves the ends, by
+            // much less than the 2% (400 ms) a timer client or a changed tick rate does.
+            long oldest = tickEnds[tickEndCount % RATE_WINDOW];
+            double tick = (double) (nowNanos - oldest) / (RATE_WINDOW - 1);
+            rateOff = Math.abs(tick / Ticks.TICK - 1) > RATE_TOLERANCE;
+        } else {
+            rateOff = false;
+        }
         label++;
         movesSinceTickEnd = 0;
         lastTickEndNanos = nowNanos;
@@ -94,6 +113,7 @@ public final class TickStream {
     public String problem(long nowNanos, long staleNanos) {
         if (lastTickEndNanos == Long.MIN_VALUE) return "no-tick-end";
         if (nowNanos - lastTickEndNanos > staleNanos) return "tick-end-stale";
+        if (rateOff) return "tick-rate";
         if (lastIrregularNanos != Long.MIN_VALUE && nowNanos - lastIrregularNanos < irregularCooldownNanos) {
             return "irregular-stream";
         }

@@ -1,0 +1,5 @@
+name: EbounceTestkit
+version: 0.1.0
+main: deterministicebounce.testkit.Testkit
+api-version: '1.21.4'
+description: Test-only. Lag, disruptions and timing logs for the deterministic-ebounce test matrix.

@@ -11,7 +11,10 @@ public enum Mode {
     HOLD;
 
     public static Mode parse(String s) {
-        return valueOf(s.trim().toUpperCase(Locale.ROOT));
+        String id = s.trim().toLowerCase(Locale.ROOT);
+        // YAML 1.1 reads an unquoted `mode: off` as the boolean false.
+        if (id.equals("false")) return OFF;
+        return valueOf(id.toUpperCase(Locale.ROOT));
     }
 
     public String id() {

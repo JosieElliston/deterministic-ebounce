@@ -1,194 +1,364 @@
-// A scripted 1.21.4 client that bounces, for testing the plugin end to end without a game client.
+// Scripted clients that bounce, for testing the plugin end to end without a game client.
 //
-// It copies the vanilla client loop that the plugin depends on: packets that arrive are queued, and
-// each frame first drains the queue (answering pings there, as the vanilla client does on its main
-// thread), then runs every tick whose time has come on a fixed 50 ms grid. Each tick sends one move
-// and a tick-end. It glides, lands on the floor of a flat world, jumps on the next tick, and records
-// which tick first saw the server's glide-off.
+// Each bot copies the vanilla client loop that the plugin depends on: packets that arrive are
+// queued, and each frame first drains the queue (answering pings there, as the vanilla client does
+// on its main thread), then runs every tick whose time has come on its own 50 ms grid (at most 10
+// per frame, dropping the rest, as vanilla does). Each tick sends one move and, from 1.21.2, a
+// tick-end. The bot climbs, glides down to the floor of a flat world along a circle, lands, jumps on
+// the next tick, and records which tick first saw the server's glide-off. Moves are scripted, not
+// physics, so the server needs allow-flight (the testkit plugin sets it) and no movement anticheat.
 //
-// Setup (online-mode=false, allow-flight=true, a flat world; the bot takes its spawn height as the
-// floor), from the server console:
-//   item replace entity Bot armor.chest with elytra
-//   effect give Bot resistance infinite 255 true
+// Usage: node tools/bot.js CONFIG.json     (NODE_PATH must reach minecraft-protocol)
 //
-// Run: NODE_PATH=<dir with minecraft-protocol>/node_modules node tools/bot.js
-// Env: HOST, PORT, NAME, BOUNCES (default 40), FRAME_MS (7), UP_MS and DOWN_MS (one-way delay, 0),
-//      JITTER_MS (extra delay on a share of packets, 0), JITTER_SHARE (0.3),
-//      PERFECT=1 to send each landing and its jump in the same frame, like a frame hitch does.
+// CONFIG, every key optional:
+//   host, port, version ("1.21.4"), name ("Bot"), count (1), stagger_ms (300), duration_s (300),
+//   truth (path for JSON lines: one per landing, then one summary per bot),
+//   net:    { up, down: one-way ms; share, mean: that share of packets gets an exponential extra
+//             delay with that mean; stall_every_s, stall_ms: now and then one direction stops,
+//             then delivers everything at once, like a TCP retransmit; step_every_s, step_ms: the
+//             base delay moves up or down by step_ms, like a route change }
+//   frames: { fps (144), jitter_ms (sd of frame time), hitch_every_s, hitch_ms, afk (true: 144 fps,
+//             then 30 after 60 s and 10 after 10 min, like vanilla's inactivity limit) }
+//   clock:  { drift_ppm: the tick grid runs this much slow (negative: fast) against the server }
+//   perfect_share: share of landings whose move waits and leaves with the jump's, like a hitch
+//   reconnect_every_s
+//   mods:   behavior that some legitimate client mods have, outside the plugin's model:
+//           { extra_look_share: share of ticks with an extra rotation packet (camera mods),
+//             no_tick_end: never send tick-ends (an old client without ViaBackwards),
+//             pong_on_arrival: answer pings when they arrive instead of at a frame (network mods) }
+//   cheats: behavior of cheat clients; tools/matrix runs these only in the "cheats" group:
+//           { timer: tick length multiplier (0.9 is 11% fast), blink_every_s, blink_ms: hold every
+//             outbound packet, then send them at once, extra_tick_end_share, pong_delay_ms,
+//             ground_spoof_share: share of airborne ticks that claim onGround }
 'use strict';
+const fs = require('fs');
 const mc = require('minecraft-protocol');
 
-const env = (k, d) => (process.env[k] === undefined ? d : process.env[k]);
-const HOST = env('HOST', '127.0.0.1');
-const PORT = +env('PORT', 25599);
-const NAME = env('NAME', 'Bot');
-const BOUNCES = +env('BOUNCES', 40);
-const FRAME_MS = +env('FRAME_MS', 7);
-const UP_MS = +env('UP_MS', 0);
-const DOWN_MS = +env('DOWN_MS', 0);
-const JITTER_MS = +env('JITTER_MS', 0);
-const JITTER_SHARE = +env('JITTER_SHARE', 0.3);
-const PERFECT = env('PERFECT', '0') === '1';
+const cfg = JSON.parse(fs.readFileSync(process.argv[2] || '/dev/stdin', 'utf8'));
+const net = cfg.net || {};
+const frames = cfg.frames || {};
+const mods = cfg.mods || {};
+const cheats = cfg.cheats || {};
+const VERSION = cfg.version || '1.21.4';
+const COUNT = cfg.count || 1;
+const DURATION = (cfg.duration_s || 300) * 1000;
+const TICK = 50 * (1 + ((cfg.clock || {}).drift_ppm || 0) * 1e-6) * (cheats.timer || 1);
+
+const md = require('minecraft-data')(VERSION);
+const has = (name) => !!md.protocol.play.toServer.types['packet_' + name];
+const HAS_TICK_END = has('tick_end') && !mods.no_tick_end;
+const HAS_LOADED = has('player_loaded');
+const FLAGS = JSON.stringify(md.protocol.play.toServer.types.packet_position).includes('MovementFlags');
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
-const delay = (base) => base + (JITTER_MS > 0 && Math.random() < JITTER_SHARE ? Math.random() * JITTER_MS : 0);
+const t0 = now();
+const epoch = () => Date.now();
+const expo = (mean) => -mean * Math.log(1 - Math.random());
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
-const client = mc.createClient({ host: HOST, port: PORT, username: NAME, version: '1.21.4', auth: 'offline' });
+const truth = cfg.truth ? fs.createWriteStream(cfg.truth, { flags: 'a' }) : null;
+const record = (o) => {
+  if (truth) truth.write(JSON.stringify(o) + '\n');
+};
 
-// One-way delays that keep order, like TCP: one FIFO each way, drained by a 1 ms pump. (Separate
-// setTimeout calls can fire out of order within a millisecond, which reorders moves and tick-ends.)
-const outbox = [];
-let lastUp = 0;
-function send(name, data) {
-  const at = Math.max(now() + delay(UP_MS), lastUp);
-  lastUp = at;
-  outbox.push({ at, name, data });
-  pump();
+// Network conditions shared by all bots in this process, as on one machine's connection.
+let stepOffset = 0;
+if (net.step_every_s) {
+  const step = () => {
+    stepOffset = stepOffset ? 0 : net.step_ms;
+    setTimeout(step, expo(net.step_every_s * 1000));
+  };
+  setTimeout(step, expo(net.step_every_s * 1000));
 }
-function pump() {
-  const t = now();
-  while (outbox.length && outbox[0].at <= t) {
-    const { name, data } = outbox.shift();
-    client.write(name, data);
+
+class Leg {
+  // One direction of a connection: FIFO, never reordered, like TCP.
+  constructor(base, deliver) {
+    this.base = base;
+    this.deliver = deliver;
+    this.queue = [];
+    this.last = 0;
+    this.stallUntil = 0;
+  }
+  push(item) {
+    let at = now() + this.base + stepOffset + (net.share && Math.random() < net.share ? expo(net.mean || 0) : 0);
+    at = Math.max(at, this.last, this.stallUntil);
+    this.last = at;
+    this.queue.push({ at, item });
+  }
+  stall(ms) {
+    this.stallUntil = now() + ms;
+    for (const q of this.queue) q.at = Math.max(q.at, this.stallUntil);
+    this.last = Math.max(this.last, this.stallUntil);
+  }
+  pump() {
+    const t = now();
+    while (this.queue.length && this.queue[0].at <= t) this.deliver(this.queue.shift().item);
   }
 }
-setInterval(pump, 1);
-let lastDown = 0;
-const inbox = [];
-client.on('packet', (data, meta) => {
-  if (meta.state !== 'play') return;
-  const at = Math.max(now() + delay(DOWN_MS), lastDown);
-  lastDown = at;
-  inbox.push({ at, data, meta });
-});
 
-let entityId = -1;
-let pos = null;
-let gliding = false; // as the server last said
-let grid0 = 0;
-let tick = 0; // label of the next tick to run
-let started = false;
+class Bot {
+  constructor(name) {
+    this.name = name;
+    this.stats = { landings: 0, seen: {}, kept: 0, dropped: 0, disconnects: 0, kicks: [], errors: 0 };
+    this.connect();
+  }
 
-let FLOOR = 0; // the spawn height, taken as the ground
-// Phases: 'climb' (rise to FLOOR+5), 'glide' (fall at 0.5/tick to the floor), 'jump'.
-let phase = 'climb';
-let landingTick = -1;
-let waitingFor = -1; // landing tick whose glide-off we haven't seen yet
-const results = [];
-let kept = 0;
-
-function handle({ data, meta }) {
-  switch (meta.name) {
-    case 'login':
-      entityId = data.entityId;
-      break;
-    case 'ping':
-      send('pong', { id: data.id });
-      break;
-    case 'position': {
-      pos = { x: data.x, y: data.y, z: data.z };
-      send('teleport_confirm', { teleportId: data.teleportId });
-      send('position_look', { x: pos.x, y: pos.y, z: pos.z, yaw: 0, pitch: 0, flags: { onGround: false } });
-      if (!started) {
-        started = true;
-        send('player_loaded', {});
-        grid0 = now() + 100;
-        FLOOR = pos.y;
-        console.log(`spawned at ${pos.x.toFixed(1)} ${pos.y.toFixed(1)} ${pos.z.toFixed(1)}, entity ${entityId}`);
+  connect() {
+    this.entityId = -1;
+    this.pos = null;
+    this.gliding = false;
+    this.started = false;
+    this.tick = 0;
+    this.phase = 'climb';
+    this.waitingFor = -1;
+    this.waitingSince = 0;
+    this.blinkUntil = 0;
+    this.angle = Math.random() * 2 * Math.PI;
+    this.client = mc.createClient({
+      host: cfg.host || '127.0.0.1', port: cfg.port || 25599, username: this.name, version: VERSION, auth: 'offline',
+    });
+    this.up = new Leg(net.up || 0, ({ name, data }) => {
+      try {
+        this.client.write(name, data);
+      } catch (e) {
+        this.stats.errors++;
       }
-      break;
+    });
+    this.inbox = [];
+    this.down = new Leg(net.down || 0, (p) => this.arrive(p));
+    this.client.on('packet', (data, meta) => {
+      if (meta.state === 'play') this.down.push({ data, meta });
+    });
+    this.client.on('error', (e) => {
+      this.stats.errors++;
+      console.log(`${this.name} error ${e.message}`);
+    });
+    this.client.on('end', (reason) => {
+      if (this.closing) return;
+      this.stats.disconnects++;
+      console.log(`${this.name} disconnected: ${reason}`);
+      this.stop();
+      setTimeout(() => !this.done && this.connect(), 3000);
+    });
+    this.timers = [setInterval(() => {
+      this.up.pump();
+      this.down.pump();
+    }, 1)];
+    this.scheduleFrame();
+    if (cfg.reconnect_every_s) {
+      this.timers.push(setTimeout(() => this.reconnect(), cfg.reconnect_every_s * 1000 * (0.5 + Math.random())));
     }
-    case 'entity_metadata': {
-      if (data.entityId !== entityId) break;
-      for (const m of data.metadata) {
-        if (m.key !== 0) continue;
-        const g = (m.value & 0x80) !== 0;
-        if (gliding && !g && waitingFor >= 0) {
-          // Drained before tick `tick`, so that tick is the first to see it.
-          results.push(tick - waitingFor);
-          console.log(`landing at tick ${waitingFor}: glide-off seen by tick ${tick} (+${tick - waitingFor})`);
-          waitingFor = -1;
+    if (cheats.blink_every_s) this.scheduleBlink();
+  }
+
+  stop() {
+    for (const t of this.timers) {
+      clearInterval(t);
+      clearTimeout(t);
+    }
+    clearTimeout(this.frameTimer);
+    if (this.waitingFor >= 0) this.stats.dropped++;
+    this.waitingFor = -1;
+  }
+
+  reconnect() {
+    console.log(`${this.name} reconnecting`);
+    this.closing = true;
+    this.stop();
+    this.client.end('reconnect');
+    setTimeout(() => {
+      this.closing = false;
+      if (!this.done) this.connect();
+    }, 2000);
+  }
+
+  scheduleBlink() {
+    this.timers.push(setTimeout(() => {
+      this.blinkUntil = now() + cheats.blink_ms;
+      this.up.stall(cheats.blink_ms);
+      this.scheduleBlink();
+    }, expo(cheats.blink_every_s * 1000)));
+  }
+
+  send(name, data) {
+    this.up.push({ name, data });
+  }
+
+  // A packet reached the client's socket. The game handles it at the next frame.
+  arrive(p) {
+    if (p.meta.name === 'ping' && mods.pong_on_arrival) {
+      this.send('pong', { id: p.data.id });
+      return;
+    }
+    this.inbox.push(p);
+  }
+
+  fps() {
+    if (!frames.afk) return frames.fps || 144;
+    const idle = now() - t0;
+    return idle > 600_000 ? 10 : idle > 60_000 ? 30 : 144;
+  }
+
+  scheduleFrame() {
+    let ms = 1000 / this.fps() + (frames.jitter_ms ? frames.jitter_ms * gauss() : 0);
+    if (frames.hitch_every_s && Math.random() < ms / (frames.hitch_every_s * 1000)) ms += frames.hitch_ms;
+    this.frameTimer = setTimeout(() => {
+      this.frame();
+      this.scheduleFrame();
+    }, Math.max(1, ms));
+  }
+
+  handle({ data, meta }) {
+    switch (meta.name) {
+      case 'login':
+        this.entityId = data.entityId;
+        break;
+      case 'respawn':
+        if (this.waitingFor >= 0) this.stats.dropped++;
+        this.waitingFor = -1;
+        this.phase = 'climb';
+        break;
+      case 'ping':
+        if (cheats.pong_delay_ms) setTimeout(() => this.send('pong', { id: data.id }), cheats.pong_delay_ms);
+        else this.send('pong', { id: data.id });
+        break;
+      case 'position': {
+        this.pos = { x: data.x, y: data.y, z: data.z };
+        this.send('teleport_confirm', { teleportId: data.teleportId });
+        this.move(false, true);
+        if (!this.started) {
+          this.started = true;
+          if (HAS_LOADED) this.send('player_loaded', {});
+          this.grid0 = now() + 100;
+          this.floor = this.pos.y;
+          this.center = { x: this.pos.x - 40 * Math.cos(this.angle), z: this.pos.z - 40 * Math.sin(this.angle) };
         }
-        gliding = g;
+        break;
       }
-      break;
+      case 'entity_metadata': {
+        if (data.entityId !== this.entityId) break;
+        for (const m of data.metadata) {
+          if (m.key !== 0) continue;
+          const g = (m.value & 0x80) !== 0;
+          if (this.gliding && !g && this.waitingFor >= 0) {
+            // Drained before tick `tick`, so that tick is the first to see it.
+            const delta = this.tick - this.waitingFor;
+            this.stats.seen[delta] = (this.stats.seen[delta] || 0) + 1;
+            record({ t: this.waitingSince, bot: this.name, landing: this.waitingFor, seen: this.tick, delta });
+            this.waitingFor = -1;
+          }
+          this.gliding = g;
+        }
+        break;
+      }
+      case 'kick_disconnect':
+      case 'disconnect':
+        this.stats.kicks.push(JSON.stringify(data).slice(0, 200));
+        break;
     }
-    case 'kick_disconnect':
-    case 'disconnect':
-      console.log('disconnected', JSON.stringify(data));
-      break;
   }
-}
 
-function move(onGround) {
-  send('position', { x: pos.x, y: pos.y, z: pos.z, flags: { onGround } });
-}
+  move(onGround, extra) {
+    const flags = FLAGS ? { flags: { onGround, hasHorizontalCollision: false } } : { onGround };
+    this.send('position', { x: this.pos.x, y: this.pos.y, z: this.pos.z, ...flags });
+    if (extra) return;
+  }
 
-function runTick() {
-  if (phase === 'climb') {
-    pos.y += 0.5;
-    if (pos.y >= FLOOR + 5) {
-      phase = 'glide';
-      send('entity_action', { entityId, actionId: 'start_fall_flying', jumpBoost: 0 });
-    }
-    move(false);
-  } else if (phase === 'glide') {
-    pos.x += 1;
-    pos.y = Math.max(FLOOR, pos.y - 0.5);
-    if (pos.y === FLOOR) {
-      if (waitingFor >= 0) {
-        kept++;
-        console.log(`landing at tick ${waitingFor}: glide kept (perfect bounce)`);
+  runTick() {
+    const p = this.pos;
+    let onGround = false;
+    if (this.phase === 'climb') {
+      p.y += 0.5;
+      if (p.y >= this.floor + 5) {
+        this.phase = 'glide';
+        if (this.waitingFor >= 0) {
+          // The server never ended the glide (a perfect bounce). The redeploy would end it now: the
+          // server treats START_FALL_FLYING while gliding as a toggle.
+          this.stats.kept++;
+          record({ t: this.waitingSince, bot: this.name, landing: this.waitingFor, kept: true });
+          this.waitingFor = -1;
+        }
+        this.send('entity_action', { entityId: this.entityId, actionId: 'start_fall_flying', jumpBoost: 0 });
       }
-      landingTick = tick;
-      waitingFor = tick;
-      phase = 'jump';
-      move(true);
+    } else if (this.phase === 'glide') {
+      this.angle += 1 / 40;
+      p.x = this.center.x + 40 * Math.cos(this.angle);
+      p.z = this.center.z + 40 * Math.sin(this.angle);
+      p.y = Math.max(this.floor, p.y - 0.5);
+      if (p.y <= this.floor) {
+        onGround = true;
+        if (this.gliding) {
+          if (this.waitingFor >= 0) {
+            this.stats.kept++;
+            record({ t: this.waitingSince, bot: this.name, landing: this.waitingFor, kept: true });
+          }
+          this.stats.landings++;
+          this.waitingFor = this.tick;
+          this.waitingSince = epoch();
+        }
+        this.phase = 'jump';
+      }
     } else {
-      move(false);
+      p.y += 0.42;
+      this.phase = 'climb';
     }
-  } else {
-    pos.y += 0.42;
-    phase = 'climb';
-    move(false);
+    if (!onGround && cheats.ground_spoof_share && Math.random() < cheats.ground_spoof_share) onGround = true;
+    this.move(onGround);
+    if (mods.extra_look_share && Math.random() < mods.extra_look_share) {
+      const look = FLAGS ? { flags: { onGround, hasHorizontalCollision: false } } : { onGround };
+      this.send('look', { yaw: (this.angle * 180) / Math.PI, pitch: 0, ...look });
+    }
+    if (HAS_TICK_END) {
+      this.send('tick_end', {});
+      if (cheats.extra_tick_end_share && Math.random() < cheats.extra_tick_end_share) this.send('tick_end', {});
+    }
+    this.tick++;
   }
-  send('tick_end', {});
-  tick++;
-}
 
-function frame() {
-  const t = now();
-  while (inbox.length && inbox[0].at <= t) handle(inbox.shift());
-  if (!started || pos === null) return;
-  let ran = 0;
-  while (grid0 + tick * 50 <= t && ran < 10) {
-    // PERFECT: a landing tick's move waits for the next tick, so both leave in one frame.
-    runTick();
-    ran++;
-    if (PERFECT && phase === 'jump' && grid0 + tick * 50 > t) {
-      // Pretend the frame hitched until the next tick was due.
-      runTick();
+  frame() {
+    const t = now();
+    while (this.inbox.length) this.handle(this.inbox.shift());
+    if (!this.started || this.pos === null) return;
+    let ran = 0;
+    while (this.grid0 + this.tick * TICK <= t && ran < 10) {
+      this.runTick();
       ran++;
+      if (this.phase === 'jump' && this.grid0 + this.tick * TICK > t && cfg.perfect_share
+          && Math.random() < cfg.perfect_share) {
+        // The landing tick's move waits for the next tick, so both leave in one frame.
+        this.runTick();
+        ran++;
+      }
+    }
+    if (this.grid0 + this.tick * TICK <= t) {
+      // Vanilla drops the ticks it couldn't run; the grid moves on.
+      this.grid0 = t - this.tick * TICK;
     }
   }
-  if (results.length + kept >= BOUNCES && waitingFor < 0) finish();
+
+  finish() {
+    this.done = true;
+    this.closing = true;
+    this.stop();
+    record({ summary: true, bot: this.name, version: VERSION, ...this.stats });
+    console.log(`RESULT ${this.name} landings ${this.stats.landings} seen ${JSON.stringify(this.stats.seen)} `
+      + `kept ${this.stats.kept} dropped ${this.stats.dropped} disconnects ${this.stats.disconnects}`);
+    try {
+      this.client.end('done');
+    } catch (e) {
+      // already closed
+    }
+  }
 }
 
-function finish() {
-  const hist = {};
-  for (const d of results) hist[d] = (hist[d] || 0) + 1;
-  console.log(`RESULT bounces ${results.length + kept} delays ${JSON.stringify(hist)} kept ${kept}`);
-  client.end();
-  process.exit(0);
+const bots = [];
+for (let i = 0; i < COUNT; i++) {
+  const name = COUNT === 1 ? cfg.name || 'Bot' : `${cfg.name || 'Bot'}${i}`;
+  setTimeout(() => bots.push(new Bot(name)), i * (cfg.stagger_ms ?? 300));
 }
-
-client.on('error', (e) => console.log('error', e.message));
-client.on('end', () => {
-  console.log('connection ended');
-  process.exit(results.length ? 0 : 1);
-});
-setInterval(frame, FRAME_MS);
 setTimeout(() => {
-  console.log('timeout');
-  finish();
-}, 300_000);
+  for (const b of bots) b.finish();
+  if (truth) truth.end();
+  setTimeout(() => process.exit(0), 500);
+}, DURATION);

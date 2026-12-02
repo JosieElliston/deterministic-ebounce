@@ -41,6 +41,8 @@ public final class DeterministicEbounce extends JavaPlugin implements Listener {
     private PacketListenerCommon listener;
     private NamespacedKey delayKey;
     private ExecutorService logWriter;
+    /** Set on the main thread when the server isn't ticking every 50 ms, else null. */
+    volatile String serverProblem;
     private long tickStart;
     private long tickNumber;
 
@@ -150,6 +152,8 @@ public final class DeterministicEbounce extends JavaPlugin implements Listener {
     public void onTickEnd(ServerTickEndEvent e) {
         long end = System.nanoTime();
         tickNumber++;
+        var ticks = getServer().getServerTickManager();
+        serverProblem = ticks.isFrozen() || ticks.isSprinting() || ticks.getTickRate() != 20f ? "server-tick-rate" : null;
         if (config.mode() == Mode.OFF) return;
         for (Session s : sessions.values()) {
             if (s.landedThisTick) {

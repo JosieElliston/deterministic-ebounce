@@ -3,3 +3,11 @@ build/
 run/
 *.iml
 .idea/
+tools/matrix/cache/
+tools/matrix/server/
+tools/matrix/velocity/
+tools/matrix/runs/
+tools/client/run/
+tools/client/.gradle/
+tools/client/build/
+node_modules/

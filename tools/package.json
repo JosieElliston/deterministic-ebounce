@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Dependencies of tools/bot.js and tools/netem.js",
+  "dependencies": {
+    "minecraft-protocol": "1.68.0"
+  }
+}
