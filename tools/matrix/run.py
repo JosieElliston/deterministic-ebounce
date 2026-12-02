@@ -461,7 +461,7 @@ def main():
         for p in list(_children):
             try:
                 os.killpg(p.p.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except OSError:  # gone already (EPERM for a group whose leader was reaped)
                 pass
         os._exit(1)
 
