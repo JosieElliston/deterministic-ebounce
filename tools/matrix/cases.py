@@ -181,7 +181,7 @@ CASES = [
     mod_case("immediatelyfast", ["immediatelyfast"], "ImmediatelyFast (rendering)"),
     mod_case("entityculling", ["entityculling"], "Entity Culling"),
     mod_case("ferritecore", ["ferritecore"], "FerriteCore (memory)"),
-    mod_case("modernfix", ["modernfix"], "ModernFix"),
+    # ModernFix: no release for 26.2 as of 2026-12-02 02:45 EST.
     mod_case("krypton", ["krypton"], "Krypton: rewrites the client's network pipeline"),
     mod_case("shoulder-surfing", ["shoulder-surfing"], "Shoulder Surfing Reloaded (trips Grim's TickTimer)"),
     mod_case("do-a-barrel-roll", ["do-a-barrel-roll"], "Do a Barrel Roll: changes elytra flight controls"),
@@ -197,7 +197,7 @@ CASES = [
     mod_case("undeploy", ["undeploy"], "undeploy: ends the glide client-side at landing + 4",
              files={"config/undeploy.json": {"enabled": True, "ticks": 4, "servers": ["127.0.0.1"]}}),
     mod_case("elytra-tas", ["elytra-tas", "yacl", "modmenu"], "the elytra-tas logger"),
-    mod_case("pack", ["sodium", "iris", "lithium", "immediatelyfast", "entityculling", "ferritecore", "modernfix",
+    mod_case("pack", ["sodium", "iris", "lithium", "immediatelyfast", "entityculling", "ferritecore",
                       "krypton", "xaeros-minimap", "appleskin", "zoomify", "no-chat-reports", "modmenu"],
              "a typical performance pack, all together"),
 

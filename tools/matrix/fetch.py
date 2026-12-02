@@ -79,6 +79,8 @@ def fetch_mod(slug, game, record, seen):
         if proj["slug"] == "fabric-api":
             continue  # every game gets Fabric API anyway
         fetch_mod(proj["slug"], game, record, seen)
+        if record.get(f"{proj['slug']}@{game}") is None:
+            continue  # e.g. a Forge library a multi-loader mod lists as required on Fabric too
         deps = CACHE / "mods" / game / slug / "requires.txt"
         names = set(deps.read_text().split()) if deps.exists() else set()
         names.add(proj["slug"])

@@ -130,8 +130,10 @@ This is the contract that the tests and the logs check.
 
    `D` is fixed when the player deploys and holds for the whole flight.
 4. **How auto moves.** Auto rises at once and falls only after 30 s at the lower value. It measures
-   the current phase, so it matches vanilla's count at that phase. It is one more when vanilla's
-   glide-off would reach the client within about 20 ms before a tick. As the phase drifts, auto can
+   the current phase, so it matches vanilla's count at that phase. At a phase where moves straddle
+   a server tick start, vanilla gives two counts and auto takes the larger. why? the 98% has to
+   cover the late moves too. Auto is one more again when vanilla's glide-off would reach the client
+   within about 20 ms before a tick. As the phase drifts, auto can
    move by a tick between flights. A player who wants one number for good sets it.
 5. **Nothing else waits.** Only the glide bit is held. Sprinting, sneaking and every other packet
    go out when vanilla sends them.

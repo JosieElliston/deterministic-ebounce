@@ -82,7 +82,7 @@ local builds: undeploy and the elytra-tas logger. The ones that could plausibly 
 
 | mod | why it's here |
 |---|---|
-| Sodium, Iris, Lithium, ImmediatelyFast, ModernFix | change frame and tick timing |
+| Sodium, Iris, Lithium, ImmediatelyFast | change frame and tick timing |
 | Krypton | rewrites the client's network pipeline (flushing, compression) |
 | Shoulder Surfing Reloaded | camera mod; Grim's wiki lists it as tripping the one-move-per-tick check |
 | Do a Barrel Roll | changes elytra flight controls |

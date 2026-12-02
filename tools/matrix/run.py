@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the test matrix in tools/matrix/cases.py against local Paper 1.21.4 servers.
 
-    python3 tools/matrix/run.py [--group G ...] [--only NAME ...] [--approved] [--no-real]
+    python3 tools/matrix/run.py [--group G ...] [--only NAME ...] [--approved] [--no-real | --real-only]
                                 [--parallel N] [--clients N] [--scale X] [--resume RUN_DIR] [--dry]
 
 Each case runs once per mode ("off", then "hold"): a fresh server start with the case's plugins
@@ -214,7 +214,7 @@ class Slot:
         (tk / "config.yml").write_text("\n".join(lines) + "\n")
 
     def start_server(self, out):
-        p = Proc(["java", "-Xms2G", "-Xmx2G", "-jar", "paper.jar", "--nogui"], self.server, out / "server.log", stdin=True)
+        p = Proc(["java", "-Xms1G", "-Xmx1G", "-jar", "paper.jar", "--nogui"], self.server, out / "server.log", stdin=True)
         if not wait_for(out / "server.log", r"Done \(", 240, p.p):
             p.stop()
             raise RuntimeError("server didn't start")
@@ -392,8 +392,10 @@ def main():
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--approved", action="store_true")
     ap.add_argument("--no-real", action="store_true")
+    ap.add_argument("--real-only", action="store_true")
     ap.add_argument("--parallel", type=int, default=3)
     ap.add_argument("--clients", type=int, default=2)
+    ap.add_argument("--first-slot", type=int, default=0, help="for a second run.py at once: slots don't share ports")
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--resume")
     ap.add_argument("--dry", action="store_true")
@@ -401,7 +403,7 @@ def main():
 
     cases = [c for c in CASES
              if (not a.group or c["group"] in a.group) and (not a.only or c["name"] in a.only)
-             and (a.approved or not c.get("approve")) and not (a.no_real and "real" in c)]
+             and (a.approved or not c.get("approve")) and not (a.no_real and "real" in c) and not (a.real_only and "real" not in c)]
     cost = lambda c: sum(max(30, minutes(c, m) * 60 * a.scale) + (60 if "real" in c else 25)
                          for m in c.get("modes", ["off", "hold"]))
     cases.sort(key=cost, reverse=True)
@@ -465,7 +467,8 @@ def main():
 
     signal.signal(signal.SIGTERM, kill_all)
     signal.signal(signal.SIGINT, kill_all)
-    threads = [threading.Thread(target=worker, args=(Slot(k),), daemon=True) for k in range(a.parallel)]
+    threads = [threading.Thread(target=worker, args=(Slot(a.first_slot + k),), daemon=True)
+               for k in range(a.parallel)]
     for t in threads:
         t.start()
         time.sleep(3)  # stagger the first server starts
