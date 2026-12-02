@@ -21,6 +21,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.spigotmc.event.player.PlayerSpawnLocationEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
@@ -167,6 +168,20 @@ public final class Testkit extends JavaPlugin implements Listener {
         meta.setUnbreakable(true);
         elytra.setItemMeta(meta);
         p.getInventory().setChestplate(elytra);
+    }
+
+    /**
+     * Every join starts on the ground at the world spawn. why? the world persists between cases,
+     * and a player saved mid-air (a chaos teleport, a climb) would rejoin there; the bots take
+     * their first position as the floor.
+     */
+    @SuppressWarnings("deprecation")
+    @EventHandler
+    public void onSpawnLocation(PlayerSpawnLocationEvent e) {
+        if (!setup) return;
+        var w = e.getSpawnLocation().getWorld();
+        var spawn = w.getSpawnLocation();
+        e.setSpawnLocation(w.getHighestBlockAt(spawn).getLocation().add(0.5, 1, 0.5));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
