@@ -1,52 +1,152 @@
 # deterministic-ebounce
 
-A Paper plugin that makes elytra bounces end the glide on a client tick you can count on.
+A Paper plugin that makes an elytra bounce end the glide a fixed number of client ticks after the
+landing, every time.
 
-Without it, a bounce's glide-off reaches the client 3 or 4 ticks after landing at random, depending
-on how the server's ticks, the network and the client's frames happen to line up. Sometimes the
-glide isn't ended at all, a "perfect" bounce, when the landing and the jump are handled between the
-same two server ticks. With it, the glide-off is seen exactly `D` ticks after the landing, where `D`
-is the smallest delay the player's connection can promise, or more if the player asks for it.
+## Why
 
-It needs no client mod. It relies on two things every vanilla client since 1.21.2 does: it sends
-`client_tick_end` at the end of every tick, and it answers pings at the start of a frame. Together
-these tell the server which client tick sees each packet it sends. [docs/theory.md](docs/theory.md)
-explains how that becomes a promise about a future tick, and how each failure falls back to vanilla
-behavior.
+An elytra bounce ("ebounce") lands, jumps on the next tick, and redeploys. Gliding is simulated on
+the client, but only the server ends a glide: it sees the landing, clears the glide bit in the
+player's flags, and sends the flags back. The redeploy only works once the client has seen that
+packet. So the rhythm of a bounce, the number of ticks from landing to the first tick that can
+redeploy, is set by when the glide-off arrives.
 
-## Install
+In vanilla that number is random. The same bounce gets the glide-off 3 ticks after landing one time
+and 4 the next, depending on how the server's ticks, the network and the client's frames happen to
+line up. Now and then the glide isn't ended at all (a "perfect" bounce). Players can't learn a
+rhythm that keeps changing under them.
 
-- Paper 1.21.4 or newer.
-- [PacketEvents](https://github.com/retrooper/packetevents) as a separate plugin; this one doesn't
-  shade it, so updating PacketEvents is how it follows new Minecraft versions.
-- Clients 1.21.2 or newer get deterministic bounces. Older clients through ViaBackwards get
-  synthetic tick-ends, one per move, which works while gliding. Anything else falls back to vanilla
-  behavior.
+This plugin's goal is one thing: **the first client tick that sees the glide-off is exactly `D`
+ticks after the landing tick**, where `D` is a per-player number. Everything else about the game is
+left as vanilla has it.
 
-Drop the jar in `plugins/`. `config.yml` starts in `mode: hold`; `observe` measures and logs what
-it would do without changing anything, which is a good first step on a live server.
+## Vanilla timing
 
-## Commands
+![The same bounce seen 3 or 4 ticks after landing](docs/vanilla.svg)
 
-- `/ebounce` or `/ebounce status`: whether your bounces are deterministic right now, and if not why
-  not; your delay; probe and noise figures; your results.
-- `/ebounce delay [auto|ticks]`: your preferred delay, in ticks from landing to the first tick that
-  sees the glide-off. `auto` is the smallest your connection allows. A larger number gives the
-  redeploy timing of a slower connection, without its randomness; in the model, vanilla gives
-  about `2 + RTT/50` ticks.
-- Admins (`deterministicebounce.admin`): `/ebounce status <player>`, `/ebounce stats`,
-  `/ebounce mode <off|observe|hold>`, `/ebounce reload`.
+Follow a landing that the client sends during tick `L`:
 
-Each glide-off is logged as a JSON line in `plugins/DeterministicEbounce/events/<date>.jsonl`;
-`tools/summarize.py` totals them.
+1. It takes the up delay to reach the server.
+2. It waits for the next server tick to start. That tick checks the ground and ends the glide. This
+   wait is anywhere from 0 to 50 ms, depending on the phase.
+3. The flag goes out at the end of the *following* tick, after its work `W`. On Paper 1.21.4 the
+   glide check runs after the entity tracker, so the tracker sends the flag one tick later.
+4. It takes the down delay to reach the client, then waits for the next client tick, which drains it
+   at the start of a frame.
 
-## Results
+That makes the glide-off take `1 + ⌈(RTT + W + wait)/50⌉` ticks from the landing, plus up to a
+frame. The wait is anywhere from 0 to 50 ms, so the count takes one of two neighboring values and
+averages `2 + (RTT + W)/50`. It can never be 0 or 1: the server can't react before the landing
+arrives, and the flag leaves a tick after the check. Even on a LAN it is 2 or 3.
 
-As of version 0.1.0, 2026-12-01 21:15 EST.
+Which of the two values you get depends on two boundaries:
 
-**Simulator** (`src/test/.../Simulation.java`): a client tick grid, client frames, jittery latency
-each way, and server ticks in Paper 1.21.4's order. 30 ms each way, 10% of packets delayed by
-about 3 ms, 10 minutes per row:
+- **Server:** whether the landing arrives just before or just after a server tick starts.
+- **Client:** whether the glide-off arrives just before or just after a client tick drains its
+  packets.
+
+Near either boundary, a millisecond of jitter or a slightly slower tick decides. The phase, meaning
+where the client's tick grid sits against the server's, sets how close the boundaries are. Clock
+drift moves the phase through all 50 ms over minutes to hours, and a hitch or a lag spike moves it
+at once. So over a session a player gets both values.
+
+### Base rates
+
+These come from a timing model, [docs/vanilla_rates.py](docs/vanilla_rates.py). It assumes server
+ticks with uniform(10, 20) ms of work, regular client frames at 144 fps unless a row says otherwise,
+and a delay of the given base each way. A row's "+3 ms" or "+10 ms" is an exponential extra delay
+with that mean, on the given share of packets. Server lag spikes are not modeled, though on real
+servers they cause most perfect bounces.
+
+The columns:
+
+- **Over a session:** the share of each count when the phase is spread evenly, which is what a long
+  session sees.
+- **Phase, average or worst:** the phase held fixed, which is what a player sees over a few minutes.
+- **Differs from usual:** how often a bounce's count isn't the most common one at that phase.
+- **Perfect:** how often the glide survives the landing.
+
+| connection | ticks from landing to glide-off, over a session | differs from usual, average phase | differs from usual, worst phase | perfect, average phase | perfect, worst phase |
+|---|---|---|---|---|---|
+| LAN, 1 ms each way, steady | 2: 68%, 3: 32% | 9% | 50% | 2% | 25% |
+| 30 ms each way, steady | 3: 51%, 4: 49% | 8% | 46% | 2% | 23% |
+| 30 ms, 10% of packets +3 ms | 3: 50%, 4: 50% | 9% | 50% | 3% | 24% |
+| 30 ms, 30% of packets +10 ms | 3: 42%, 4: 58%, 5: 1% | 14% | 47% | 6% | 29% |
+| 30 ms, 10% +3 ms, 60 fps | 3: 49%, 4: 51% | 18% | 50% | 1% | 3% |
+| 30 ms, 10% +3 ms, 30 fps | 3: 58%, 4: 42% | 26% | 49% | 17% | 51% |
+| 75 ms, 10% +3 ms | 5: 71%, 6: 29% | 9% | 50% | 3% | 23% |
+
+Three things stand out:
+
+- **A steady connection isn't enough.** Even with no jitter, the variation in the server's tick work
+  makes about 1 bounce in 12 differ at an average phase. At the worst phase it's a coin flip.
+- **Frame rate drives perfect bounces.** A client tick runs at the first frame after its time, so
+  the landing and the jump can leave less than 50 ms apart. At 144 fps that's up to 7 ms closer.
+  At 30 fps the frames alternate between gaps of 33 and 67 ms, so the landing and the jump land in
+  the same server tick far more often. In the model, 60 fps divides 50 ms evenly and so rarely
+  makes perfect bounces. Real frame times aren't that regular.
+- **Ping shifts the count, not the randomness.** 75 ms each way gives 5 or 6 instead of 3 or 4,
+  just as unpredictably.
+
+## What the plugin does
+
+![How the plugin times the glide-off](docs/plugin.svg)
+
+**Labeling client ticks.** Since 1.21.2 the client sends `client_tick_end` at the end of every tick,
+so the server can number the client's ticks. TCP keeps order, so a packet's label is the number of
+tick-ends that came before it.
+
+**Probing.** About 5 times a second the plugin sends a ping. The client answers a ping when it
+drains its packets at the start of a frame, so the label of the reply names the first tick that saw
+the ping. From these pairs of send time and tick, the plugin finds the **edge** of each tick: the
+latest send time that tick can still see. Edges are 50 ms apart.
+
+**Holding.** When the server ends the glide, the plugin keeps the glide bit set in the outgoing
+flags and lets the other bits through. At the target tick's previous edge it sends the flags with
+the bit cleared. Released there, the glide-off has almost a full tick of room for a slow delivery
+and still reaches the target tick.
+
+**Catching perfect bounces.** When the server handles a landing move, the plugin ends the glide at
+the end of that tick. That's where vanilla's own check would have ended it, had the jump not come
+first.
+
+[docs/theory.md](docs/theory.md) has the details: the estimators, the margins, and how the delay is
+chosen.
+
+## Expected behavior
+
+This is the contract that the tests and the logs check.
+
+1. **Landing.** A landing is a move with `onGround` going from false to true while the server has
+   the player gliding. It belongs to the client tick `L` that sent it.
+2. **Target.** When the plugin holds a glide-off, the first client tick that sees it is `L + D`. A
+   hold is logged as `hit` when the following ping confirms that tick, and `early` or `late`
+   otherwise.
+3. **Choosing `D`.** `D` is the largest of three values:
+   - **auto:** the smallest delay for which, at 98% of recent moves, the server is ready at least
+     20 ms before the target tick's edge;
+   - **the player's preference**, set with `/ebounce delay`;
+   - **the server's floor**, set in `config.yml`.
+
+   `D` is fixed when the player deploys and holds for the whole flight.
+4. **How auto moves.** Auto rises at once and falls only after 30 s at the lower value. It measures
+   the current phase, so it matches vanilla's count at that phase. It is one more when vanilla's
+   glide-off would reach the client within about 20 ms before a tick. As the phase drifts, auto can
+   move by a tick between flights. A player who wants one number for good sets it.
+5. **Nothing else waits.** Only the glide bit is held. Sprinting, sneaking and every other packet
+   go out when vanilla sends them.
+6. **Every landing ends the glide.** This holds in every mode except `off`. With
+   `end-glide-on-landing: true`, a perfect bounce no longer happens: the glide ends at the end of
+   the server tick that handled the landing.
+7. **Otherwise, vanilla.** When the plugin can't promise the target tick, it sends the glide-off
+   exactly when vanilla would, and logs why: an old client, a mod sending extra moves, warming up, a
+   noisy connection, or a server that was ready too late. `/ebounce` shows the current reason.
+8. **Interruptions.** A teleport releases a held glide-off immediately after the teleport. A respawn
+   or a return to the configuration phase drops the hold.
+9. **Cost.** About 5 small pings a second per player. Each probe and each release flushes the
+   connection.
+
+Under the conditions of the base-rate table, the simulator expects these results:
 
 | client | held | on target | automatic D | vanilla, same landings |
 |---|---|---|---|---|
@@ -58,32 +158,72 @@ about 3 ms, 10 minutes per row:
 | 144 fps, 30% of packets delayed ~30 ms | 62% (rest "noisy") | 92% | 6 | 3–7 |
 | 144 fps, frame hitches 1/s | 0% (all "noisy") | | | 1–6 |
 
-**A real server**: Paper 1.21.4 build 232 and PacketEvents 2.14.0. The client was `tools/bot.js`,
-which runs the vanilla client loop (frame start drains packets, then that frame's ticks). It adds
-30 ms each way, with up to 8 ms more on 30% of packets:
+The simulator setup was 30 ms each way with 10% of packets delayed by about 3 ms, 10 minutes per
+row. Source: [Simulation.java](src/test/java/deterministicebounce/core/Simulation.java), as of version
+0.1.0, 2026-12-01 21:15 EST. Each row is a single phase, which is why the vanilla column leans to one
+value.
+
+## Install
+
+- Paper 1.21.4 or newer.
+- [PacketEvents](https://github.com/retrooper/packetevents) as a separate plugin. This one doesn't
+  shade it, so updating PacketEvents is how it follows new Minecraft versions.
+- **Clients:**
+  - 1.21.2 or newer: deterministic bounces.
+  - Older, through ViaBackwards: it sends synthetic tick-ends, one per move, which works while
+    gliding.
+  - Anything else: vanilla behavior.
+
+Drop the jar in `plugins/`. `config.yml` starts in `mode: hold`. On a live server, start with
+`observe`, which measures and logs what the plugin would do without changing anything.
+
+## Commands
+
+- `/ebounce` or `/ebounce status`: whether your bounces are deterministic right now, and if not, why
+  not. It also shows your delay, the probe and noise figures, and your results.
+- `/ebounce delay [auto|ticks]`: your `D`, in ticks from the landing to the first tick that sees the
+  glide-off. `auto` is the smallest your connection allows. A larger number gives the rhythm of a
+  slower connection without its randomness. For example, vanilla at 75 ms each way gives 5 or 6, so
+  `/ebounce delay 6` is that rhythm, every time.
+- **Admins** (`deterministicebounce.admin`): `/ebounce status <player>`, `/ebounce stats`,
+  `/ebounce mode <off|observe|hold>`, `/ebounce reload`.
+
+Each glide-off is logged as a JSON line in `plugins/DeterministicEbounce/events/<date>.jsonl`.
+`tools/summarize.py` totals them.
+
+## Results on a real server
+
+As of version 0.1.0, 2026-12-01 21:15 EST. The server ran Paper 1.21.4 build 232 with PacketEvents
+2.14.0. The client was `tools/bot.js`, which runs the vanilla client loop: each frame drains its
+packets first, then runs that frame's ticks. The bot added 30 ms each way, plus up to 8 ms more on
+30% of packets.
 
 | run | glide-off seen, ticks after landing |
 |---|---|
-| plugin off | 3: 58, 4: 1, one perfect bounce |
+| plugin off | 3: 58, 4: 1, plus one perfect bounce |
 | plugin on | 4: 54 of 54 held; 5 passed while warming up |
 | plugin off, landing and jump sent together | 18 of 40 kept the glide; 19 more only ended it at the next landing |
-| plugin on, landing and jump sent together | 4: 36 of 36 held, none kept; 4 warming up |
+| plugin on, landing and jump sent together | 4: 36 of 36 held, none kept the glide; 4 warming up |
 | plugin on, 30 fps | 4: 46 of 46 held; 4 warming up |
-| plugin on, up to 60 ms on 30% of packets | 41 of 50 passed as "noisy", 5 of 6 held on target |
+| plugin on, up to 60 ms on 30% of packets | 41 of 50 passed as "noisy"; 5 of 6 held on target |
 
-Not yet tested: a real game client (only the bot), many players at once, a proxy in front of the
-server, and teleports or respawns during a hold.
+Not yet tested:
+
+- a real game client (only the bot so far);
+- many players at once;
+- a proxy in front of the server;
+- teleports or respawns during a hold.
 
 ## Limitations
 
-- **Server lag.** A glide-off made late can't be made earlier. A hold that misses its window goes
-  out at once, as vanilla would send it, and is logged as `late`.
+- **Server lag.** A glide-off that's ready late can't be made earlier. A hold that misses its window
+  goes out at once, as vanilla would send it, and is logged as `late`.
 - **Connection noise.** Delivery jitter or frame-time variation above about 30 ms makes the plugin
-  stand down for that player. A proxy that batches packets shows up the same way.
-- **Low frame rates.** The client drains packets once per frame, which blurs the edge by a frame.
-  30 fps still works in the model, at a lower hit rate.
+  stand down for that player. A proxy that batches packets looks the same.
+- **Low frame rates.** The client drains packets once per frame, which blurs the edge by up to a
+  frame. In the model, 30 fps still works, at a lower hit rate.
 - **Only the glide-off.** Boosters, damage and other server reactions have the same timing problem
-  and could use the same mechanism. That isn't built yet.
+  and could use the same mechanism, but that isn't built.
 - **Folia** isn't supported.
 
 ## Building and testing
@@ -91,10 +231,12 @@ server, and teleports or respawns during a hold.
 ```
 ./gradlew build                                   # plugin jar in build/libs, runs the simulator
 ./gradlew test --tests '*SweepTest' -Dsweep=1     # margin and slack sweep across scenarios
+python3 docs/vanilla_rates.py                     # the vanilla base-rate table
+python3 docs/figures.py                           # redraws docs/*.svg
 ```
 
 To run the bot against a local server, see the header of [tools/bot.js](tools/bot.js). It needs
-`minecraft-protocol` from npm, and a server with `online-mode=false`, `allow-flight=true` and a flat
+`minecraft-protocol` from npm and a server with `online-mode=false`, `allow-flight=true` and a flat
 world.
 
 ## Prior work
@@ -103,3 +245,5 @@ world.
   client tick applied them ("transactions"). Its `TickTimer` check is the at-most-one-move-per-tick
   rule used here, and its wiki lists mods that break it.
 - ViaBackwards 5.12 sends synthetic tick-ends for clients older than 1.21.2.
+- [elytra-tas](https://github.com/JosieElliston/elytra-tas) documents vanilla glide and tick timing, including the
+  perfect-bounce cases; the figures here follow its style.

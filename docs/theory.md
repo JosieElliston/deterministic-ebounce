@@ -94,8 +94,10 @@ player's timing doesn't flicker. `D` is fixed for each flight when the player de
 
 Players can ask for more: `/ebounce delay <ticks>` sets a floor on their own `D`. A server can set a
 floor for everyone. A low-ping player who prefers how redeploys feel at a higher ping can have that.
-In the model, vanilla gives `D` of about `2 + RTT/50`, split between two values at random. So
-`/ebounce delay 5` feels like a fixed version of a ~150 ms connection.
+Vanilla gives `1 + ⌈(RTT + W + wait)/50⌉`, where `W` is the server's tick work and `wait` (0–50 ms)
+is how long the landing waits for a server tick. That's two neighboring values averaging
+`2 + (RTT + W)/50`, never fewer than 2. So `/ebounce delay 6` is the rhythm of 75 ms each way, made
+fixed.
 
 ## Perfect bounces
 
