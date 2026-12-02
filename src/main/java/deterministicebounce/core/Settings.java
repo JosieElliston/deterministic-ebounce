@@ -34,7 +34,7 @@ public record Settings(
                 20_000 * Ticks.MS, // edge window
                 24, // probes needed before holding
                 0.05, // missed-side quantile for noise
-                30 * Ticks.MS, // noisier than this and we don't hold
+                20 * Ticks.MS, // noisier than this and we don't hold (see max-noise-ms in config.yml)
                 15 * Ticks.MS, // edge known less precisely than this and we don't hold
                 2 * Ticks.MS, // release at least this long after the edge
                 0.5, // plus this fraction of the measured noise

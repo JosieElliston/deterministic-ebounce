@@ -278,8 +278,11 @@ class Bot {
     const p = this.pos;
     let onGround = false;
     if (this.phase === 'climb') {
-      p.y += 0.5;
-      if (p.y >= this.floor + 5) {
+      p.y = Math.min(p.y + 0.5, this.floor + 5);
+      // At the top, wait for the glide-off before redeploying: at high ping it comes after the
+      // climb. why? a redeploy first would look like a perfect bounce. 40 ticks with none is one.
+      const waiting = this.waitingFor >= 0 && this.tick - this.waitingFor < 40;
+      if (p.y >= this.floor + 5 && !waiting) {
         this.phase = 'glide';
         if (this.waitingFor >= 0) {
           // The server never ended the glide (a perfect bounce). The redeploy would end it now: the

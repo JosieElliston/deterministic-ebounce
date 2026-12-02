@@ -72,7 +72,8 @@ def analyze(mode_dir):
     negative_hold = sum(1 for e in holds if e.get("held_ms", 0) < 0)
 
     pairs = match(events, truth)
-    held_pairs = [(e, r) for e, r in pairs if e["decision"] == "hold" and e.get("release") and "delta" in r]
+    # Only planned releases: a teleport releases a hold at once, on purpose.
+    held_pairs = [(e, r) for e, r in pairs if e["decision"] == "hold" and e.get("release") == "planned" and "delta" in r]
     on_target = sum(1 for e, r in held_pairs if r["delta"] == e["target"] - e["landing"])
     early = sum(1 for e, r in held_pairs if r["delta"] < e["target"] - e["landing"])
     late = sum(1 for e, r in held_pairs if r["delta"] > e["target"] - e["landing"])
@@ -138,7 +139,9 @@ def main():
     rows = []
     for case_dir in sorted(p for p in run.iterdir() if p.is_dir()):
         case = json.loads((case_dir / "case.json").read_text()) if (case_dir / "case.json").exists() else {}
-        for mode_dir in sorted(p for p in case_dir.iterdir() if p.is_dir()):
+        # Only finished modes: a running one has partial files.
+        for mode_dir in sorted(p for p in case_dir.iterdir()
+                               if p.is_dir() and ((p / "done").exists() or (p / "error").exists())):
             rows.append({"case": case_dir.name, "group": case.get("group", ""), "what": case.get("what", ""),
                          "mode": mode_dir.name, **analyze(mode_dir)})
     order = {g: i for i, g in enumerate(["baseline", "network", "frames", "server", "gameplay", "versions", "proxy",

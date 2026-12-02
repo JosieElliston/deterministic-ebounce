@@ -127,7 +127,7 @@ vanilla behavior:
 | `tick-rate`, `server-tick-rate` | the client's ticks over the last 20 s average more than 2% off 50 ms (a timer mod), or the server's tick rate isn't 20 or it's frozen or sprinting (`/tick`) |
 | `irregular-stream` | for 10 s after a tick with two moves, which vanilla never sends but some mods do |
 | `warming-up` | fewer than 24 probes in the window (about 5 s after joining) |
-| `noisy` | noise above 30 ms: a jittery connection, a low or uneven frame rate, frame hitches |
+| `noisy` | noise above 20 ms: a jittery connection, a low or uneven frame rate, frame hitches |
 | `uncertain` | the bracket is wider than 15 ms: not enough probes near the edge yet |
 | `no-delay`, `too-slow` | no readiness data yet, or the delay would exceed 12 ticks |
 | `late` | the server was ready too close to the target (server lag, a slow path) |

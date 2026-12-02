@@ -22,8 +22,9 @@ edge:
   min-probes: 24
   # Quantile of the "missed" side used for the noise estimate.
   miss-quantile: 0.05
-  # Noisier than this, and glide-offs pass through.
-  max-noise-ms: 30
+  # Noisier than this, and glide-offs pass through. why 20? in the test matrix (2026-12-02 03:10
+  # EST), holds with 20 ms or more of noise missed their tick 4 times in 20; below 20 ms, under 1%.
+  max-noise-ms: 20
   # Don't hold while the edge is known less precisely than this (see docs/theory.md).
   max-bracket-ms: 15
 
