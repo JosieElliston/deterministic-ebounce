@@ -133,7 +133,7 @@ final class Session {
     private void probe() {
         if (closed || !channel.isActive()) return;
         try {
-            if (mode() != Mode.OFF && user.getEncoderState() == ConnectionState.PLAY) sendPing(null, true);
+            if (mode() != Mode.OFF && user.getEncoderState() == ConnectionState.PLAY) sendPing(null, true, true);
         } finally {
             scheduleProbe();
         }
@@ -144,7 +144,8 @@ final class Session {
      * Untimed ones ride along with the server's next flush and only say which tick saw the packets
      * written just before them.
      */
-    private void sendPing(Outcome outcome, boolean timed) {
+    /** A ping; {@code timed} ones also measure the edge. Written without a flush if {@code !flush}. */
+    private void sendPing(Outcome outcome, boolean timed, boolean flush) {
         int id = PING_TAG | (pingSeq++ & PING_MASK);
         long now = System.nanoTime();
         for (Iterator<Probe> it = probes.values().iterator(); it.hasNext(); ) {
@@ -154,7 +155,7 @@ final class Session {
         }
         probes.put(id, new Probe(now, epoch, timed, outcome));
         WrapperPlayServerPing ping = new WrapperPlayServerPing(id);
-        if (timed) user.sendPacketSilently(ping);
+        if (flush) user.sendPacketSilently(ping);
         else user.writePacketSilently(ping);
     }
 
@@ -349,7 +350,7 @@ final class Session {
             // Find out which tick saw it: a ping written just ahead of it goes out in the same
             // flush, so the same frame drains both. (Not after it: tasks after send run once the
             // packet is flushed, so a ping written then waits for the next flush, a tick later.)
-            sendPing(o, false);
+            sendPing(o, false, false);
         }
     }
 
@@ -361,10 +362,13 @@ final class Session {
         o.releaseWhy = why;
         o.releasedNanos = System.nanoTime();
         byte flags = (byte) (lastFlags & ~GLIDE);
+        // The ping goes just ahead of the glide-off, in the same flush, so the client drains it in
+        // the same frame or, at worst, the one before. A ping after it could land a frame later and
+        // log an early glide-off as a hit.
+        sendPing(o, true, false);
         // Not silent: other plugins tracking the glide state (an anticheat's prediction) must see it.
         user.sendPacket(new WrapperPlayServerEntityMetadata(
                 entityId, List.of(new EntityData<>(0, EntityDataTypes.BYTE, flags))));
-        sendPing(o, true);
     }
 
     private void drop(String why) {
