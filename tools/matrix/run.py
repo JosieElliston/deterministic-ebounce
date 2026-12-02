@@ -414,7 +414,7 @@ def main():
             print(f"  {c['group']:10} {c['name']:24} {c['what']}")
         return
 
-    run_dir = Path(a.resume) if a.resume else HERE / "runs" / datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
+    run_dir = Path(a.resume).resolve() if a.resume else HERE / "runs" / datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
     run_dir.mkdir(parents=True, exist_ok=True)
     meta = {"started": datetime.datetime.now().isoformat(), "args": vars(a),
             "commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip(),
