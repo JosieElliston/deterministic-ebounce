@@ -49,6 +49,7 @@ NODE_PATH = ROOT / "tools" / "node_modules"
 SECRET = "deterministic-ebounce-matrix"
 LOADER = "0.19.5"
 _print = threading.Lock()
+_children = set()  # every Proc still running, so a stopped run.py can take them down with it
 
 
 def log(*a):
@@ -98,6 +99,7 @@ class Proc:
         self.p = subprocess.Popen(args, cwd=cwd, stdout=self.fh, stderr=subprocess.STDOUT,
                                   stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                                   env={**os.environ, **(env or {})}, start_new_session=True)
+        _children.add(self)
 
     def send(self, line):
         try:
@@ -110,6 +112,7 @@ class Proc:
         return self.p.poll() is None
 
     def stop(self, command=None, timeout=60):
+        _children.discard(self)
         if self.alive() and command:
             self.send(command)
             try:
@@ -246,7 +249,7 @@ class Slot:
     def control(self, **kw):
         self.game.mkdir(parents=True, exist_ok=True)
         tmp = self.game / "driver.json.tmp"
-        tmp.write_text(json.dumps(kw))
+        tmp.write_text(json.dumps({k: v for k, v in kw.items() if v is not None}))  # the driver reads null as an error
         tmp.replace(self.game / "driver.json")
 
     def start_client(self, r, out):
@@ -282,8 +285,9 @@ class Slot:
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(content if isinstance(content, str) else json.dumps(content))
         log(f"slot {self.k}: starting the {version} game client with {sorted(done) or 'no mods'}")
-        self.client = Proc(["portablemc", "--main-dir", str(CACHE / "mc"), "--mc-dir", str(self.game), "start",
-                            f"fabric:{version}:{LOADER}", "-u", self.player, "--jvm-arg=-Xmx2G"],
+        self.client = Proc(["portablemc", "--main-dir", str(CACHE / "mc"), "start", "--mc-dir", str(self.game),
+                            "--resolution", "854x480", "--jvm-arg=-Xmx2G", "-u", self.player,
+                            f"fabric:{version}:{LOADER}"],
                            ROOT, out / "client.log")
 
     def stop_client(self):
@@ -353,7 +357,7 @@ class Slot:
                 bots = Proc(["node", str(ROOT / "tools" / "bot.js"), str(out / "bot.json")], ROOT, out / "bot.log",
                             env={"NODE_PATH": str(NODE_PATH)})
             if "real" in case:
-                if not wait_for(out / "server.log", rf"{self.player} joined the game", 300, server.p):
+                if not wait_for(out / "server.log", rf"{self.player} joined the game", 300, self.client.p):
                     raise RuntimeError("the game client didn't join (see client.log in this case's first mode)")
             deadline = time.time() + dur + 5
             while time.time() < deadline:
@@ -413,7 +417,7 @@ def main():
     meta = {"started": datetime.datetime.now().isoformat(), "args": vars(a),
             "commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip(),
             "dirty": bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.strip()),
-            "versions": json.loads((CACHE / "versions.json").read_text())}
+            "versions": json.loads((CACHE / "versions.json").read_text()) if (CACHE / "versions.json").exists() else None}
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=1))
 
     lock = threading.Lock()
@@ -450,12 +454,23 @@ def main():
         finally:
             slot.close()
 
-    threads = [threading.Thread(target=worker, args=(Slot(k),)) for k in range(a.parallel)]
+    def kill_all(signum, frame):
+        log("stopping: killing servers and clients")
+        for p in list(_children):
+            try:
+                os.killpg(p.p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        os._exit(1)
+
+    signal.signal(signal.SIGTERM, kill_all)
+    signal.signal(signal.SIGINT, kill_all)
+    threads = [threading.Thread(target=worker, args=(Slot(k),), daemon=True) for k in range(a.parallel)]
     for t in threads:
         t.start()
         time.sleep(3)  # stagger the first server starts
-    for t in threads:
-        t.join()
+    while any(t.is_alive() for t in threads):
+        time.sleep(1)  # not join(): the main thread has to stay free to take signals
     subprocess.run([sys.executable, str(HERE / "report.py"), str(run_dir)], stdout=subprocess.DEVNULL)
     log("done; report at", run_dir / "report.md")
 

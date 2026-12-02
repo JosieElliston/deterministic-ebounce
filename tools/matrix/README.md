@@ -1,9 +1,10 @@
 # Test matrix
 
-Runs the plugin on a local Paper 1.21.4 server under many conditions, with scripted clients
-(`tools/bot.js`) and the real game client (`tools/client`, Minecraft 26.2 through ViaVersion), and
-checks every held glide-off against what the client itself saw. The cases are in
-[cases.py](cases.py), one line of "what" each.
+Runs the plugin on local Paper 1.21.4 servers under many conditions. The clients are scripted ones
+(`tools/bot.js`) and real game clients for every version from 1.21.4 through 26.3, which reach
+1.21.4 through ViaVersion and carry the driver mod in `tools/client`. Every held glide-off is
+checked against what the client itself saw. The cases are in [cases.py](cases.py), with one line
+of "what" each.
 
 ## Running it
 
@@ -11,74 +12,115 @@ One-time setup, from the repo root:
 
 ```
 ./gradlew build                          # plugin and testkit jars
-(cd tools/client && ./gradlew build)     # the driver mod; the first build downloads Minecraft
-python3 tools/matrix/fetch.py            # Via, Grim, Velocity, client mods into cache/
 npm install --prefix tools               # minecraft-protocol for the bots
+uv tool install portablemc               # launches the game clients
+python3 tools/matrix/fetch.py            # see below; about 30 min the first time
 ```
 
-It also needs `run/paper.jar` (Paper 1.21.4) and `run/plugins/packetevents-spigot-*.jar`. The
-first run copies `run/` into `tools/matrix/server/`.
+`fetch.py` fetches Via, Grim and Velocity. For each game version, it then builds the driver mod,
+installs Minecraft with Fabric into `cache/mc`, and downloads the client mods with the mods they
+require. It also builds Wurst from source. The runner also needs `run/paper.jar` (Paper 1.21.4)
+and `run/plugins/packetevents-spigot-*.jar`. Each slot copies `run/` into
+`tools/matrix/server-<slot>/` the first time.
 
 Then:
 
 ```
-caffeinate -dims python3 tools/matrix/run.py              # everything but the cheats, about 7.6 h
 python3 tools/matrix/run.py --dry                          # list the cases and the total time
-python3 tools/matrix/run.py --only clean real --scale 0.3  # a quick look at a few
+python3 tools/matrix/run.py                                # everything, on 3 slots
+python3 tools/matrix/run.py --group mods --scale 0.3       # a quick look at one group
 python3 tools/matrix/run.py --resume tools/matrix/runs/<dir>   # carry on after an interruption
 ```
 
-- **Keep the laptop plugged in with the lid open.** why? `caffeinate` stops idle sleep, but closing
-  the lid still sleeps a laptop without an external display.
-- **Leave the game window alone.** The driver mod presses keys and turns the camera itself. A
-  click or key press in the window mixes your input into the test.
-- **No Microsoft account is needed.** The game runs from Fabric Loom's development launcher in
-  offline mode as "Real", against a server with `online-mode=false`. Your own launcher profile
-  isn't used or touched.
+- **Cases run side by side.** `--parallel` (default 3) sets how many slots there are. Each slot has
+  its own server, ports (25500 + 10·slot and up) and game folder (`cache/games/slot<k>`).
+  `--clients` (default 2) caps how many game clients run at once. why? each game client takes
+  about 2 GB of heap and a few CPU cores. A slot that would run a third client takes a bot case
+  instead.
+- **Keep the machine awake** with `caffeinate -dims` or fish's `nosleep`, and watch the run.
+  why? a sleeping machine stalls every server at once, and a broken case shows up only in
+  `report.md`.
+- **Leave the game windows alone.** The driver mod presses keys and turns the camera itself. A
+  click or key press in a window mixes your input into the test.
+- **No Microsoft account is needed.** portablemc runs each game offline as `Real<slot>`, against
+  servers with `online-mode=false`. Your own launcher profile isn't used or touched.
+
+## What's covered, and what isn't
+
+Conditions are crossed only where they could interact with the timing. Server load, network
+shapes and frame pacing run with bots on one version. Game versions, mods and cheats each run
+once, on a real client, under the default conditions (30 ms each way, light jitter, light server
+work), for the short duration (1 min off, 2 min hold). Mods and cheats use 26.2. A run takes about
+3 h on 3 slots.
+
+Left out on purpose: crossing load with versions or mods, asymmetric networks, an idle server,
+300 fps, AFK frame rates, 100 players, rare extra looks, Velocity with Wi-Fi jitter, and bot
+protocol versions that the real clients already cover.
 
 ## Reading the results
 
-`runs/<start time>/report.md` is rewritten after every case. Look first at **Attention**: early or
-late holds by the client's own count, plugin and client disagreeing, holds released before
-vanilla would have sent them, perfect bounces with the plugin on, and exceptions. Each case's
-`off` row is vanilla under the same conditions.
+`runs/<start time>/report.md` is rewritten after every case. Look first at **Attention**. It
+lists:
+- early or late holds, by the client's own count;
+- glide-offs the plugin and the client disagree on;
+- holds released before vanilla would have sent them;
+- perfect bounces with the plugin on;
+- exceptions.
+
+Each case's `off` row is vanilla under the same conditions.
 
 Each `runs/<start time>/<case>/<mode>/` folder keeps the raw files:
 - `plugin-events.jsonl`, the plugin's log;
 - `truth.jsonl`, the client's records;
-- `ticks.csv`, `metrics.jsonl` and `events.jsonl` from the testkit;
-- `server.log` and `bot.log`.
+- `ticks.csv`, `metrics.jsonl` and `events.jsonl`, from the testkit;
+- `server.log`, and `bot.log` or `client.log`.
 
 ## Client mods
 
-These run in the real game client, one set per case. All are public releases from Modrinth for
-26.2, except two local builds: undeploy and the elytra-tas logger.
+Each mod case runs one set of mods, from Modrinth for 26.2 (see `MODS` in cases.py), plus two
+local builds: undeploy and the elytra-tas logger. The ones that could plausibly matter:
 
 | mod | why it's here |
 |---|---|
-| Sodium, Lithium, ImmediatelyFast | rendering and game-logic optimizations: change frame timing |
+| Sodium, Iris, Lithium, ImmediatelyFast, ModernFix | change frame and tick timing |
 | Krypton | rewrites the client's network pipeline (flushing, compression) |
 | Shoulder Surfing Reloaded | camera mod; Grim's wiki lists it as tripping the one-move-per-tick check |
-| Flashback | replay recorder that taps the packet stream |
-| Freecam | installed, not active |
+| Do a Barrel Roll | changes elytra flight controls |
+| Flashback, ReplayMod | replay recorders that tap the packet stream |
+| ViaFabricPlus | client-side protocol translation, installed |
 | undeploy | ends the glide client-side at landing + N; interacts directly with the held flag |
 | elytra-tas logger | timing logger; sends its own pings only on allowlisted servers |
 
-ViaFabricPlus isn't included. It lets a 26.2 client speak 1.21.4 natively, but choosing the
-protocol needs its GUI or config.
+The rest (minimap, voice chat, No Chat Reports, and so on) are common mods, run once each.
+`mod-pack` runs a typical pack all together.
 
-## Cheats: waiting for approval
+## Cheats
 
-These are emulated in `tools/bot.js`; no cheat client is downloaded or run. They run only with
-`--approved`. Each one is a way a client can be outside the plugin's model. The pass condition is
-the same for all: the plugin falls back to vanilla timing, logs why, and never sends a glide-off
-earlier than vanilla would.
+Cheats are out-of-model clients, not attacks: they are an easy-to-find kind of mod that does odd
+things. The pass condition is the same for every one: the plugin falls back to vanilla timing,
+logs why, and never sends a glide-off earlier than vanilla would. Detecting and reporting them is
+a bonus.
+
+Wurst 7.57 for 26.2 runs in a real client, built from its source tag. A case presets its hacks in
+`wurst/enabled-hacks.json` and `wurst/settings.json`. why? Wurst handles its own `.` commands in
+the chat screen, before the driver mod could send them.
+
+| case | behavior |
+|---|---|
+| wurst-installed | Wurst with no hacks on |
+| wurst-timer-1.1, -2, -0.9 | the client ticks 1.1×, 2× or 0.9× as fast |
+| wurst-nofall | spoofs onGround while falling |
+| wurst-extraelytra | instant fly, speed and height control |
+| wurst-blink | holds movement packets, 20 at a time |
+| wurst-antiknockback | ignores knockback |
+
+The bot emulates the cases Wurst doesn't cover, or covers only coarsely:
 
 | case | behavior | expected |
 |---|---|---|
-| timer-fast, timer-slow | ticks 10% fast or slow | `tick-rate` after 20 s, `noisy` before |
+| timer-fast | ticks 10% fast | `tick-rate` after 20 s, `noisy` before |
 | timer-slight | ticks 1% fast, under the tick-rate check | `noisy`: edges drift 0.5 ms a tick |
 | blink | holds all its packets for 500 ms every 10 s | the gap resets the estimates, then `warming-up` |
 | extra-tick-ends | an extra tick-end on 5% of ticks | labels shift; `noisy` |
-| pong-delay | answers every ping 100 ms late | edges look 2 ticks early, so the plugin thinks it hits when the client sees vanilla's timing. No gain over vanilla, but a wrong "hit" in the log |
+| pong-delay | answers every ping 100 ms late | edges look 2 ticks early, so the plugin logs a hit when the client sees vanilla's timing. No gain over vanilla, but a wrong "hit" in the log |
 | ground-spoof | claims onGround on 5% of airborne ticks | each fake landing ends the glide, as vanilla does |

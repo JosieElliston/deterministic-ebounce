@@ -97,6 +97,16 @@ class Leg {
   }
 }
 
+// One 1 ms timer pumps every bot's delay queues. why? a timer per bot was 50k callbacks a
+// second with 50 bots, enough to make the bots themselves late.
+const pumping = new Set();
+setInterval(() => {
+  for (const b of pumping) {
+    b.up.pump();
+    b.down.pump();
+  }
+}, 1);
+
 class Bot {
   constructor(name) {
     this.name = name;
@@ -141,10 +151,8 @@ class Bot {
       this.stop();
       setTimeout(() => !this.done && this.connect(), 3000);
     });
-    this.timers = [setInterval(() => {
-      this.up.pump();
-      this.down.pump();
-    }, 1)];
+    this.timers = [];
+    pumping.add(this);
     this.scheduleFrame();
     if (cfg.reconnect_every_s) {
       this.timers.push(setTimeout(() => this.reconnect(), cfg.reconnect_every_s * 1000 * (0.5 + Math.random())));
@@ -153,6 +161,7 @@ class Bot {
   }
 
   stop() {
+    pumping.delete(this);
     for (const t of this.timers) {
       clearInterval(t);
       clearTimeout(t);

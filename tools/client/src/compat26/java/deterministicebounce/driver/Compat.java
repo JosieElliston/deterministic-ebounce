@@ -11,8 +11,18 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 final class Compat {
     private Compat() {}
 
+    /** {@code mc.screen} through 26.1.x, {@code mc.gui.screen()} from 26.2; this builds against both. */
     static Screen screen(Minecraft mc) {
-        return mc.gui.screen();
+        try {
+            return (Screen) Minecraft.class.getField("screen").get(mc);
+        } catch (ReflectiveOperationException e) {
+            try {
+                Object gui = Minecraft.class.getField("gui").get(mc);
+                return (Screen) gui.getClass().getMethod("screen").invoke(gui);
+            } catch (ReflectiveOperationException e2) {
+                throw new IllegalStateException("no screen accessor", e2);
+            }
+        }
     }
 
 

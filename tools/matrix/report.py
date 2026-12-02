@@ -76,12 +76,16 @@ def analyze(mode_dir):
     on_target = sum(1 for e, r in held_pairs if r["delta"] == e["target"] - e["landing"])
     early = sum(1 for e, r in held_pairs if r["delta"] < e["target"] - e["landing"])
     late = sum(1 for e, r in held_pairs if r["delta"] > e["target"] - e["landing"])
-    disagree = sum(1 for e, r in pairs if "delta" in r and "seen_after_landing" in e and e["seen_after_landing"] != r["delta"])
+    # Without tick-ends the plugin has no tick labels, so its count means nothing to compare.
+    unlabeled = ("no-tick-end", "tick-end-stale")
+    disagree = sum(1 for e, r in pairs if "delta" in r and "seen_after_landing" in e
+                   and e.get("reason") not in unlabeled and e["seen_after_landing"] != r["delta"])
     label_offsets = collections.Counter(r["landing"] - e["landing"] for e, r in pairs)
     kept_in_hold = kept if mode_dir.name == "hold" else 0
 
     log = (mode_dir / "server.log").read_text(errors="replace") if (mode_dir / "server.log").exists() else ""
-    exceptions = [l for l in log.splitlines() if re.search(r"Exception|ERROR|SEVERE", l)]
+    exceptions = [l for l in log.splitlines() if re.search(r"Exception|ERROR|SEVERE", l)
+                  and "No key layers" not in l]  # a flat-world preset warning from before the fix
     ours = [l for l in exceptions if "deterministicebounce" in l.lower() or "DeterministicEbounce" in l]
     kicks = [l for l in log.splitlines() if "lost connection" in l and "Disconnected" not in l]
     grim = [l for l in log.splitlines() if re.search(r"Grim.*(failed|»)", l)]
