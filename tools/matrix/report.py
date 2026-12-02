@@ -90,7 +90,8 @@ def analyze(mode_dir):
 
     log = (mode_dir / "server.log").read_text(errors="replace") if (mode_dir / "server.log").exists() else ""
     exceptions = [l for l in log.splitlines() if re.search(r"Exception|ERROR|SEVERE", l)
-                  and "No key layers" not in l]  # a flat-world preset warning from before the fix
+                  and "No key layers" not in l  # a flat-world preset warning from before the fix
+                  and not re.search(r"packetevents version|api\.github\.com", l)]  # its update check, rate-limited
     ours = [l for l in exceptions if "deterministicebounce" in l.lower() or "DeterministicEbounce" in l]
     kicks = [l for l in log.splitlines() if "lost connection" in l and "Disconnected" not in l]
     grim = [l for l in log.splitlines() if re.search(r"Grim.*(failed|»)", l)]

@@ -2,6 +2,7 @@ package deterministicebounce.plugin;
 
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.protocol.ConnectionState;
+import com.github.retrooper.packetevents.protocol.player.ClientVersion;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.player.User;
@@ -244,7 +245,13 @@ final class Session {
     /** Null when nothing stops a hold, else why. */
     private String problem(long now) {
         String server = plugin.serverProblem;
-        return server != null ? server : stream.problem(now, settings().staleTickEnd());
+        if (server != null) return server;
+        // Before 1.21.2 the client sends no tick-end; a translating proxy (ViaBackwards) makes them
+        // up next to the moves, a packet off the real tick boundary, so labels and edges are off
+        // by up to a tick (2026-12-02 matrix: 64 of 79 holds late for a 1.21.1 client).
+        ClientVersion v = user.getClientVersion();
+        if (v != null && v.isOlderThan(ClientVersion.V_1_21_2)) return "old-client";
+        return stream.problem(now, settings().staleTickEnd());
     }
 
     int effectiveDelay() {

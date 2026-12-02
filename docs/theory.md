@@ -124,6 +124,7 @@ vanilla behavior:
 |---|---|
 | `not-landing` | the glide ended for another reason (levitation, elytra broke, ...) |
 | `no-tick-end`, `tick-end-stale` | the client sends no tick-ends: before 1.21.2 without ViaBackwards, or a stall |
+| `old-client` | the client is older than 1.21.2: its tick-ends, if any, come from ViaBackwards and sit next to its moves rather than at the end of its ticks, so labels are off by up to a tick |
 | `tick-rate`, `server-tick-rate` | the client's ticks over the last 20 s average more than 2% off 50 ms (a timer mod), or the server's tick rate isn't 20 or it's frozen or sprinting (`/tick`) |
 | `irregular-stream` | for 10 s after a tick with two moves, which vanilla never sends but some mods do |
 | `warming-up` | fewer than 24 probes in the window (about 5 s after joining) |

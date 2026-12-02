@@ -173,8 +173,9 @@ value.
   shade it, so updating PacketEvents is how it follows new Minecraft versions.
 - **Clients:**
   - 1.21.2 or newer: deterministic bounces.
-  - Older, through ViaBackwards: it sends synthetic tick-ends, one per move, which works while
-    gliding.
+  - Older, through ViaBackwards: vanilla behavior (`old-client`). ViaBackwards makes up the
+    tick-ends these clients don't send, but a packet off the real tick boundary, so the tick
+    counts would be off by one.
   - Anything else: vanilla behavior.
 
 Drop the jar in `plugins/`. `config.yml` starts in `mode: hold`. On a live server, start with
