@@ -17,8 +17,9 @@ Two things make bounces nondeterministic.
    is rare. During lag spikes they pile up and it's common.
 2. **Glide-off timing.** The client sees the glide-off on whichever of its ticks first drains it
    from the network. The glide-off leaves at a server tick's flush, crosses the network and waits
-   for a client frame, and each of those has its own phase. So the same bounce gets the glide-off 3
-   ticks after landing one time and 4 the next. Players can't learn a consistent redeploy timing.
+   for a client frame, and each of those has its own phase. Ping sets two neighboring
+   counts (3 or 4 ticks after landing at 30 ms each way), and those phases pick between them at
+   random. Players can't learn a consistent redeploy timing.
 
 Elytra racing tolerates a tick or two of extra latency far better than PvP does. That headroom is
 what makes the fix below possible.

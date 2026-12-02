@@ -11,9 +11,9 @@ player's flags, and sends the flags back. The redeploy only works once the clien
 packet. So the rhythm of a bounce, the number of ticks from landing to the first tick that can
 redeploy, is set by when the glide-off arrives.
 
-In vanilla that number is random. The same bounce gets the glide-off 3 ticks after landing one time
-and 4 the next, depending on how the server's ticks, the network and the client's frames happen to
-line up. Now and then the glide isn't ended at all (a "perfect" bounce). Players can't learn a
+In vanilla that number is random. Ping sets which two counts are possible: at 30 ms each way
+it's 3 or 4, at 75 ms it's 5 or 6. Which of the two a bounce gets depends on how the server's
+ticks, the network and the client's frames happen to line up. Now and then the glide isn't ended at all (a "perfect" bounce). Players can't learn a
 rhythm that keeps changing under them.
 
 This plugin's goal is one thing: **the first client tick that sees the glide-off is exactly `D`
@@ -22,7 +22,7 @@ left as vanilla has it.
 
 ## Vanilla timing
 
-![The same bounce seen 3 or 4 ticks after landing](docs/vanilla.svg)
+![At 30 ms each way, the same bounce seen 3 or 4 ticks after landing](docs/vanilla.svg)
 
 Follow a landing that the client sends during tick `L`:
 
