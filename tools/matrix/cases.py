@@ -184,7 +184,8 @@ CASES = [
     # ModernFix: no release for 26.2 as of 2026-12-02 02:45 EST.
     mod_case("krypton", ["krypton"], "Krypton: rewrites the client's network pipeline"),
     mod_case("shoulder-surfing", ["shoulder-surfing"], "Shoulder Surfing Reloaded (trips Grim's TickTimer)"),
-    mod_case("do-a-barrel-roll", ["do-a-barrel-roll"], "Do a Barrel Roll: changes elytra flight controls"),
+    mod_case("do-a-barrel-roll", ["do-a-barrel-roll", "yacl"],  # Modrinth omits its YACL dependency
+             "Do a Barrel Roll: changes elytra flight controls"),
     mod_case("freecam", ["freecam"], "Freecam, installed, not active"),
     mod_case("zoomify", ["zoomify"], "Zoomify"),
     mod_case("flashback", ["flashback"], "Flashback, a replay recorder"),
