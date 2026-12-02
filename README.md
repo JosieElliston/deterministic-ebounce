@@ -155,15 +155,15 @@ Under the conditions of the base-rate table, the simulator expects these results
 |---|---|---|---|---|
 | 144 fps | 100% | 100% | 4 | 3: 16, 4: 220 |
 | 60 fps | 100% | 100% | 4 | 3: 169, 4: 52 |
-| 30 fps | 100% | 97.4% | 4 | 2: 6, 3: 57, 4: 172 |
+| 30 fps | 95% (rest "noisy") | 98.7% | 4 | 2: 5, 3: 57, 4: 173 |
 | 144 fps, prefers D=5 | 100% | 99.6% | 5 | |
 | 144 fps, 30% of packets delayed ~10 ms | 100% | 99.2% | 5 | 3: 205, 4: 30, 5: 1 |
-| 144 fps, 30% of packets delayed ~30 ms | 62% (rest "noisy") | 92% | 6 | 3–7 |
+| 144 fps, 30% of packets delayed ~30 ms | 30% (rest "noisy") | 97% | 6 | 3–6 |
 | 144 fps, frame hitches 1/s | 0% (all "noisy") | | | 1–6 |
 
 The simulator setup was 30 ms each way with 10% of packets delayed by about 3 ms, 10 minutes per
 row. Source: [Simulation.java](src/test/java/deterministicebounce/core/Simulation.java), as of version
-0.1.0, 2026-12-01 21:15 EST. Each row is a single phase, which is why the vanilla column leans to one
+0.1.0, 2026-12-02 07:35 EST (20 ms noise limit). Each row is a single phase, which is why the vanilla column leans to one
 value.
 
 ## Install

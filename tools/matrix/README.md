@@ -124,3 +124,30 @@ The bot emulates the cases Wurst doesn't cover, or covers only coarsely:
 | extra-tick-ends | an extra tick-end on 5% of ticks | labels shift; `noisy` |
 | pong-delay | answers every ping 100 ms late | edges look 2 ticks early and readiness 2 ticks late, so the plugin aims 2 ticks later and logs every hold as early. The client sees the glide-off about a tick later than vanilla, never earlier (2026-12-02 run: 4–5 ticks against vanilla's 3–4) |
 | ground-spoof | claims onGround on 5% of airborne ticks | each fake landing ends the glide, as vanilla does |
+
+## Results, 2026-12-02
+
+Run `runs/2026-12-02_0418` (not committed), plugin at commit c7d0817: 89 cases, every version
+from 1.21.4 to 26.3, 20 mods and 8 Wurst cheats on 26.2. Counts are by the client's own record,
+for holds released as planned:
+
+| clients | holds | on target | early | late |
+|---|---|---|---|---|
+| real game clients | 3,627 | 99.67% | 9 | 3 |
+| bots, honest | 38,985 | 99.90% | 21 | 18 |
+| bots: ping delay, fake ground, extra tick-ends, 50 players | 8,199 | 98.24% | 134 | 10 |
+
+- No hold was released before vanilla would have sent the glide-off.
+- Every cheat ended in a fallback or in timing no earlier than vanilla's. Wurst Timer at 0.9×,
+  1.1× and 2× gives `tick-rate`, and ExtraElytra never lands, so `not-landing`.
+- Clients older than 1.21.2 fall back (`old-client`). Before that fallback, 64 of 79 holds for a
+  1.21.1 client came a tick late.
+- Misses rise with edge noise: 0.1% under 5 ms, 0.6–0.7% from 10 to 20 ms. At 20 ms and above,
+  the plugin doesn't hold.
+
+Known gaps in what the matrix measures:
+- With undeploy installed, the client ends the glide itself, so its record can't see the server's
+  glide-off.
+- The bot's network model delays packets one at a time. A ping and a glide-off flushed together
+  can reach it in different frames, so the plugin's count and the bot's disagree on bad Wi-Fi.
+  Real TCP delivers them together.
