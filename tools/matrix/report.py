@@ -81,7 +81,11 @@ def analyze(mode_dir):
     disagree = sum(1 for e, r in pairs if "delta" in r and "seen_after_landing" in e
                    and e.get("reason") not in unlabeled and e["seen_after_landing"] != r["delta"])
     label_offsets = collections.Counter(r["landing"] - e["landing"] for e, r in pairs)
-    kept_in_hold = kept if mode_dir.name == "hold" else 0
+    # A chaos teleport or kill as the player lands cancels the landing, in vanilla too.
+    chaos = [x for x in jsonl(mode_dir / "events.jsonl") if x.get("kind") == "chaos"]
+    def after_chaos(r):
+        return any(x["player"] == r["bot"] and abs(x["t"] - r["t"]) < 1000 for x in chaos)
+    kept_in_hold = sum(1 for r in landings if r.get("kept") and not after_chaos(r)) if mode_dir.name == "hold" else 0
 
     log = (mode_dir / "server.log").read_text(errors="replace") if (mode_dir / "server.log").exists() else ""
     exceptions = [l for l in log.splitlines() if re.search(r"Exception|ERROR|SEVERE", l)
