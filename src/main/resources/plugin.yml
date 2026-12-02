@@ -1,0 +1,14 @@
+name: DeterministicEbounce
+version: ${version}
+main: deterministicebounce.plugin.DeterministicEbounce
+api-version: '1.21.4'
+depend: [packetevents]
+description: Makes elytra bounces end the glide on a predictable client tick.
+commands:
+  ebounce:
+    description: Bounce timing status and your preferred delay.
+    usage: /ebounce [status [player] | delay [auto|ticks] | stats | mode [off|observe|hold] | reload]
+permissions:
+  deterministicebounce.admin:
+    description: Other players' status, stats, mode and reload.
+    default: op

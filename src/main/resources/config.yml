@@ -1,0 +1,57 @@
+# off: do nothing. observe: probe and log what a hold would have done, but send glide-offs when the
+# server does. hold: hold landing glide-offs until their planned release.
+mode: hold
+
+# End the glide on every landing move, not only when a server tick sees the player on the ground.
+# Without this, a landing and a jump handled in the same gap between ticks keep the glide.
+end-glide-on-landing: true
+
+# Write one JSON line per glide-off to plugins/DeterministicEbounce/events/<date>.jsonl.
+log-events: true
+
+probe:
+  per-second: 5
+  # Share of probes aimed just around the predicted edge; the rest are spread at random.
+  aimed-fraction: 0.5
+  aimed-before-ms: 6
+  aimed-after-ms: 3
+
+edge:
+  window-ms: 20000
+  # Probes in the window needed before holding anything.
+  min-probes: 24
+  # Quantile of the "missed" side used for the noise estimate.
+  miss-quantile: 0.05
+  # Noisier than this, and glide-offs pass through.
+  max-noise-ms: 30
+
+release:
+  # Release this long after the estimated edge of the tick before the target...
+  margin-ms: 2
+  # ... plus this fraction of the measured noise.
+  noise-margin: 0.5
+  # A release must leave at least this long before the target tick's own edge, else it's late.
+  late-slack-ms: 20
+  max-hold-ms: 1000
+
+stream:
+  # A gap between tick-ends this long may mean the client dropped ticks; estimates restart.
+  gap-reset-ms: 400
+  # No tick-end for this long, and the stream isn't relied on.
+  stale-ms: 1000
+  # After more than one move in a tick, don't rely on the stream for this long.
+  irregular-cooldown-ms: 10000
+
+delay:
+  readiness-samples: 400
+  readiness-quantile: 0.98
+  # The minimum delay falls only after holding lower for this long.
+  fall-after-ms: 30000
+  # Server-wide floor, in ticks from landing to the first client tick that sees the glide-off.
+  floor-ticks: 1
+  # Above this, glide-offs pass through.
+  max-ticks: 12
+
+landing:
+  # A landing more than this many ticks before the glide-off didn't cause it.
+  max-age-ticks: 40
